@@ -1,0 +1,11 @@
+# Build output
+/target
+
+# SQLite database and WAL files
+/data/
+*.db
+*.db-shm
+*.db-wal
+
+# Local environment overrides
+.env
