@@ -1,8 +1,13 @@
 //! HTTP routing and request handlers.
 
+mod dashboard;
+
 use std::path::Path;
 
+use askama::Template;
 use axum::Router;
+use axum::http::StatusCode;
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use tower_http::services::ServeDir;
 use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
@@ -13,8 +18,9 @@ use crate::AppState;
 /// Builds the application router.
 pub fn router(state: AppState, static_dir: &Path) -> Router {
     Router::new()
-        .route("/", get(index))
+        .route("/", get(dashboard::index))
         .nest_service("/static", ServeDir::new(static_dir))
+        .fallback(not_found)
         .layer(
             TraceLayer::new_for_http()
                 .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
@@ -23,6 +29,34 @@ pub fn router(state: AppState, static_dir: &Path) -> Router {
         .with_state(state)
 }
 
-async fn index() -> &'static str {
-    "SitePulse is running"
+#[derive(Template)]
+#[template(path = "error.html")]
+struct ErrorTemplate<'a> {
+    title: &'a str,
+    status: u16,
+    message: &'a str,
+}
+
+/// Renders the HTML error page, falling back to plain text if the
+/// template itself fails.
+fn error_page(status: StatusCode, message: &str) -> Response {
+    let page = ErrorTemplate {
+        title: status.canonical_reason().unwrap_or("Error"),
+        status: status.as_u16(),
+        message,
+    };
+    match page.render() {
+        Ok(html) => (status, Html(html)).into_response(),
+        Err(err) => {
+            tracing::error!(%err, "failed to render error page");
+            (status, message.to_owned()).into_response()
+        }
+    }
+}
+
+async fn not_found() -> Response {
+    error_page(
+        StatusCode::NOT_FOUND,
+        "The page you are looking for does not exist.",
+    )
 }

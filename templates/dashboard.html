@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h1 class="page-title">{{ title }}</h1>
+
+<section class="stats">
+  <div class="stat">
+    <span class="stat-label">Monitored websites</span>
+    <span class="stat-value">{{ website_count }}</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Operational</span>
+    <span class="stat-value status-unknown">&mdash;</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Down</span>
+    <span class="stat-value status-unknown">&mdash;</span>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Recent checks</h2>
+  <p class="muted">
+    No monitoring results yet. Once websites are registered and checked,
+    their status and response times will appear here.
+  </p>
+</section>
+{% endblock %}

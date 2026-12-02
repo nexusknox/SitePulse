@@ -26,3 +26,52 @@ a { color: var(--accent); }
   margin: 0 auto;
   padding: 0 16px;
 }
+
+.site-header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 14px 0;
+}
+
+.logo {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--text);
+  text-decoration: none;
+}
+
+main { padding-top: 24px; padding-bottom: 40px; }
+
+.page-title { font-size: 1.4rem; margin: 0 0 16px; }
+
+.muted { color: var(--muted); }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.stat, .panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.stat { display: flex; flex-direction: column; gap: 4px; }
+.stat-label { font-size: 0.85rem; color: var(--muted); }
+.stat-value { font-size: 1.75rem; font-weight: 700; }
+
+.status-unknown { color: var(--unknown); }
+
+.panel h2 { font-size: 1.1rem; margin: 0 0 8px; }
+.panel p { margin: 0 0 8px; }
+
+.site-footer {
+  border-top: 1px solid var(--border);
+  padding: 16px 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
