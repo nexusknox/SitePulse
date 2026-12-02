@@ -19,7 +19,9 @@ pub struct Config {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("SITEPULSE_BIND_ADDR {value:?} is not a valid socket address (expected e.g. 127.0.0.1:3000)")]
+    #[error(
+        "SITEPULSE_BIND_ADDR {value:?} is not a valid socket address (expected e.g. 127.0.0.1:3000)"
+    )]
     InvalidBindAddr { value: String },
 }
 
@@ -91,7 +93,10 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(cfg.bind_addr.to_string(), "0.0.0.0:8080");
-        assert_eq!(cfg.database_path, PathBuf::from("/var/lib/sitepulse/db.sqlite"));
+        assert_eq!(
+            cfg.database_path,
+            PathBuf::from("/var/lib/sitepulse/db.sqlite")
+        );
         assert_eq!(cfg.static_dir, PathBuf::from("/srv/static"));
     }
 

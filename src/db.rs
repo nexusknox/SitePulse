@@ -119,7 +119,10 @@ mod tests {
         .bind(false)
         .execute(&pool)
         .await;
-        assert!(orphan.is_err(), "foreign key should reject unknown website_id");
+        assert!(
+            orphan.is_err(),
+            "foreign key should reject unknown website_id"
+        );
 
         pool.close().await;
         cleanup(&path).await;
