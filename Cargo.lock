@@ -1188,6 +1188,7 @@ version = "0.1.0"
 dependencies = [
  "askama",
  "axum",
+ "serde",
  "sqlx",
  "thiserror",
  "tokio",
@@ -1195,6 +1196,7 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-subscriber",
+ "url",
 ]
 
 [[package]]
