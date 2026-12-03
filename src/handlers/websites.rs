@@ -2,7 +2,7 @@
 
 use askama::Template;
 use axum::Form;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use serde::Deserialize;
@@ -83,6 +83,55 @@ pub async fn create(
         }
         Err(errors) => render_form(StatusCode::UNPROCESSABLE_ENTITY, None, &form, &errors),
     }
+}
+
+pub async fn edit_form(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Response, AppError> {
+    let id = parse_id(&id)?;
+    // `ok_or` turns `Option<Website>` into a `Result`, so a missing row
+    // becomes `AppError::NotFound` and `?` returns the 404 page.
+    let site = Website::find(&state.pool, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    render_form(
+        StatusCode::OK,
+        Some(id),
+        &WebsiteForm::from_website(&site),
+        &FormErrors::default(),
+    )
+}
+
+pub async fn update(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(form): Form<WebsiteForm>,
+) -> Result<Response, AppError> {
+    let id = parse_id(&id)?;
+    match form.validate() {
+        Ok(input) => {
+            if !Website::update(&state.pool, id, &input).await? {
+                return Err(AppError::NotFound);
+            }
+            Ok(Redirect::to("/websites?msg=updated").into_response())
+        }
+        Err(errors) => {
+            Website::find(&state.pool, id)
+                .await?
+                .ok_or(AppError::NotFound)?;
+            render_form(StatusCode::UNPROCESSABLE_ENTITY, Some(id), &form, &errors)
+        }
+    }
+}
+
+/// Parses an `{id}` path segment. Anything that isn't a positive integer
+/// can't match a website, so it is a 404 rather than a 400.
+fn parse_id(raw: &str) -> Result<i64, AppError> {
+    raw.parse()
+        .ok()
+        .filter(|id| *id > 0)
+        .ok_or(AppError::NotFound)
 }
 
 /// Renders the add form (`id == None`) or the edit form for `id`.

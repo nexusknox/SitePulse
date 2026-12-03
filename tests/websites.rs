@@ -146,3 +146,60 @@ async fn unknown_flash_code_is_ignored() {
     assert!(!body.contains("class=\"flash\""));
     app.cleanup().await;
 }
+
+#[tokio::test]
+async fn edit_form_is_prefilled_and_update_persists() {
+    let app = TestApp::new("edit").await;
+    app.post_form("/websites", VALID_FORM).await;
+    let id = Website::list(&app.pool).await.unwrap()[0].id;
+
+    let (status, _, body) = app.get(&format!("/websites/{id}/edit")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains(&format!(r#"action="/websites/{id}""#)));
+    assert!(body.contains(r#"value="https://example.com/""#));
+
+    // No `enabled` field: the checkbox was unticked.
+    let form = "name=Renamed&url=https%3A%2F%2Fexample.org%2Fhealth&monitoring_interval=60";
+    let (status, location, _) = app.post_form(&format!("/websites/{id}"), form).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(location.as_deref(), Some("/websites?msg=updated"));
+
+    let site = Website::find(&app.pool, id).await.unwrap().unwrap();
+    assert_eq!(site.name, "Renamed");
+    assert_eq!(site.url, "https://example.org/health");
+    assert_eq!(site.monitoring_interval, 60);
+    assert!(!site.enabled);
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn invalid_update_keeps_existing_values() {
+    let app = TestApp::new("bad-update").await;
+    app.post_form("/websites", VALID_FORM).await;
+    let id = Website::list(&app.pool).await.unwrap()[0].id;
+
+    let form = "name=&url=not-a-url&monitoring_interval=300&enabled=on";
+    let (status, _, body) = app.post_form(&format!("/websites/{id}"), form).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.contains("Name is required."));
+
+    let site = Website::find(&app.pool, id).await.unwrap().unwrap();
+    assert_eq!(site.name, "Example");
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn unknown_or_malformed_ids_return_404() {
+    let app = TestApp::new("missing").await;
+    for uri in [
+        "/websites/999/edit",
+        "/websites/abc/edit",
+        "/websites/-1/edit",
+    ] {
+        let (status, _, _) = app.get(uri).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "GET {uri}");
+    }
+    let (status, _, _) = app.post_form("/websites/999", VALID_FORM).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    app.cleanup().await;
+}

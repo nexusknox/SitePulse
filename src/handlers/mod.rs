@@ -9,7 +9,7 @@ use askama::Template;
 use axum::Router;
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use tower_http::services::ServeDir;
 use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
 use tracing::Level;
@@ -22,6 +22,8 @@ pub fn router(state: AppState, static_dir: &Path) -> Router {
         .route("/", get(dashboard::index))
         .route("/websites", get(websites::list).post(websites::create))
         .route("/websites/new", get(websites::new_form))
+        .route("/websites/{id}", post(websites::update))
+        .route("/websites/{id}/edit", get(websites::edit_form))
         .nest_service("/static", ServeDir::new(static_dir))
         .fallback(not_found)
         .layer(

@@ -38,7 +38,9 @@
           {% else %}<span class="badge badge-off">Disabled</span>{% endif %}
         </td>
         <td class="muted">{{ site.created_at }}</td>
-        <td class="actions"></td>
+        <td class="actions">
+          <a href="/websites/{{ site.id }}/edit">Edit</a>
+        </td>
       </tr>
       {% endfor %}
     </tbody>
