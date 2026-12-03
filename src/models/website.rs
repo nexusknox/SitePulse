@@ -17,6 +17,19 @@ pub struct Website {
     pub created_at: String,
 }
 
+impl Website {
+    /// Human-friendly interval, e.g. "30s", "5 min", "2 h", "1 day".
+    pub fn interval_label(&self) -> String {
+        let secs = self.monitoring_interval;
+        match secs {
+            86_400 => "1 day".to_owned(),
+            s if s % 3600 == 0 => format!("{} h", s / 3600),
+            s if s % 60 == 0 => format!("{} min", s / 60),
+            s => format!("{s}s"),
+        }
+    }
+}
+
 /// Validated fields used to create or update a website.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WebsiteInput {
@@ -163,6 +176,27 @@ mod tests {
 
         pool.close().await;
         let _ = tokio::fs::remove_dir_all(dir).await;
+    }
+
+    #[test]
+    fn interval_label_uses_largest_whole_unit() {
+        let label = |secs| {
+            Website {
+                id: 1,
+                name: String::new(),
+                url: String::new(),
+                monitoring_interval: secs,
+                enabled: true,
+                created_at: String::new(),
+            }
+            .interval_label()
+        };
+        assert_eq!(label(45), "45s");
+        assert_eq!(label(60), "1 min");
+        assert_eq!(label(90), "90s");
+        assert_eq!(label(300), "5 min");
+        assert_eq!(label(7200), "2 h");
+        assert_eq!(label(86_400), "1 day");
     }
 
     #[tokio::test]

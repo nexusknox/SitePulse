@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h1 class="page-title">{{ title }}</h1>
+
+<form class="form" method="post" action="{{ action }}" novalidate>
+  <div class="field">
+    <label for="name">Name</label>
+    <input id="name" name="name" type="text" maxlength="100" required value="{{ form.name }}">
+    {% if let Some(err) = errors.name %}<p class="field-error">{{ err }}</p>{% endif %}
+  </div>
+
+  <div class="field">
+    <label for="url">URL</label>
+    <input id="url" name="url" type="url" required placeholder="https://example.com" value="{{ form.url }}">
+    {% if let Some(err) = errors.url %}<p class="field-error">{{ err }}</p>{% endif %}
+  </div>
+
+  <div class="field">
+    <label for="monitoring_interval">Check every (seconds)</label>
+    <input id="monitoring_interval" name="monitoring_interval" type="number"
+           min="{{ min_interval }}" max="{{ max_interval }}" step="1" required
+           value="{{ form.monitoring_interval }}">
+    <p class="hint">Between {{ min_interval }} seconds and {{ max_interval }} seconds (1 day).</p>
+    {% if let Some(err) = errors.monitoring_interval %}<p class="field-error">{{ err }}</p>{% endif %}
+  </div>
+
+  <div class="field field-check">
+    <input id="enabled" name="enabled" type="checkbox"{% if form.is_enabled() %} checked{% endif %}>
+    <label for="enabled">Monitoring enabled</label>
+  </div>
+
+  <div class="form-actions">
+    <button class="button" type="submit">Save</button>
+    <a href="/websites">Cancel</a>
+  </div>
+</form>
+{% endblock %}

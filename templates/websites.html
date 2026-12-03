@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="page-head">
+  <h1 class="page-title">Websites</h1>
+  <a class="button" href="/websites/new">Add website</a>
+</div>
+
+{% if let Some(message) = message %}
+<p class="flash">{{ message }}</p>
+{% endif %}
+
+{% if websites.is_empty() %}
+<section class="panel">
+  <p class="muted">No websites registered yet. <a href="/websites/new">Add the first one</a>.</p>
+</section>
+{% else %}
+<div class="table-wrap">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>URL</th>
+        <th>Interval</th>
+        <th>Monitoring</th>
+        <th>Added</th>
+        <th><span class="visually-hidden">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for site in websites %}
+      <tr>
+        <td>{{ site.name }}</td>
+        <td class="url"><a href="{{ site.url }}" target="_blank" rel="noopener noreferrer">{{ site.url }}</a></td>
+        <td>{{ site.interval_label() }}</td>
+        <td>
+          {% if site.enabled %}<span class="badge badge-on">Enabled</span>
+          {% else %}<span class="badge badge-off">Disabled</span>{% endif %}
+        </td>
+        <td class="muted">{{ site.created_at }}</td>
+        <td class="actions"></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

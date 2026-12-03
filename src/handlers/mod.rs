@@ -1,6 +1,7 @@
 //! HTTP routing and request handlers.
 
 mod dashboard;
+mod websites;
 
 use std::path::Path;
 
@@ -19,6 +20,8 @@ use crate::AppState;
 pub fn router(state: AppState, static_dir: &Path) -> Router {
     Router::new()
         .route("/", get(dashboard::index))
+        .route("/websites", get(websites::list).post(websites::create))
+        .route("/websites/new", get(websites::new_form))
         .nest_service("/static", ServeDir::new(static_dir))
         .fallback(not_found)
         .layer(
@@ -39,7 +42,7 @@ struct ErrorTemplate<'a> {
 
 /// Renders the HTML error page, falling back to plain text if the
 /// template itself fails.
-fn error_page(status: StatusCode, message: &str) -> Response {
+pub(crate) fn error_page(status: StatusCode, message: &str) -> Response {
     let page = ErrorTemplate {
         title: status.canonical_reason().unwrap_or("Error"),
         status: status.as_u16(),

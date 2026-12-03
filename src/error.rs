@@ -3,6 +3,8 @@
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
+use crate::handlers::error_page;
+
 /// Errors that can occur while handling a request.
 ///
 /// `#[from]` (from `thiserror`) generates `From` impls, which is what lets
@@ -10,6 +12,8 @@ use axum::response::{IntoResponse, Response};
 /// converted into an `AppError` automatically.
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
+    #[error("not found")]
+    NotFound,
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
     #[error("template error: {0}")]
@@ -17,10 +21,22 @@ pub enum AppError {
 }
 
 /// Implementing `IntoResponse` lets handlers return `Result<_, AppError>`.
-/// Details are logged server-side; the client only sees a generic message.
+/// Internal details are logged server-side; the client only sees a
+/// generic message.
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        tracing::error!(error = %self, "request failed");
-        (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
+        match self {
+            AppError::NotFound => error_page(
+                StatusCode::NOT_FOUND,
+                "The page you are looking for does not exist.",
+            ),
+            AppError::Database(_) | AppError::Template(_) => {
+                tracing::error!(error = %self, "request failed");
+                error_page(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Something went wrong. Please try again.",
+                )
+            }
+        }
     }
 }
