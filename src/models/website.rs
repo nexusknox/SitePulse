@@ -1,0 +1,197 @@
+//! Websites registered for monitoring, and their database queries.
+
+use sqlx::SqlitePool;
+
+/// A row from the `websites` table.
+///
+/// `FromRow` generates code that maps result columns to fields by name,
+/// so `query_as::<_, Website>` can build this struct directly.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Website {
+    pub id: i64,
+    pub name: String,
+    pub url: String,
+    /// Seconds between checks.
+    pub monitoring_interval: i64,
+    pub enabled: bool,
+    pub created_at: String,
+}
+
+/// Validated fields used to create or update a website.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebsiteInput {
+    pub name: String,
+    pub url: String,
+    pub monitoring_interval: i64,
+    pub enabled: bool,
+}
+
+// SQLx 0.9 only accepts `&'static str` queries, so SQL can't be built from
+// runtime strings by accident (a common source of SQL injection). Values are
+// always passed separately with `.bind()`.
+impl Website {
+    /// All websites, ordered by name.
+    pub async fn list(pool: &SqlitePool) -> Result<Vec<Website>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT id, name, url, monitoring_interval, enabled, created_at
+             FROM websites ORDER BY name COLLATE NOCASE, id",
+        )
+        .fetch_all(pool)
+        .await
+    }
+
+    /// The website with `id`, or `None` if it doesn't exist.
+    pub async fn find(pool: &SqlitePool, id: i64) -> Result<Option<Website>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT id, name, url, monitoring_interval, enabled, created_at
+             FROM websites WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+    }
+
+    /// Inserts a website and returns its new ID.
+    pub async fn create(pool: &SqlitePool, input: &WebsiteInput) -> Result<i64, sqlx::Error> {
+        let result = sqlx::query(
+            "INSERT INTO websites (name, url, monitoring_interval, enabled) VALUES (?, ?, ?, ?)",
+        )
+        .bind(&input.name)
+        .bind(&input.url)
+        .bind(input.monitoring_interval)
+        .bind(input.enabled)
+        .execute(pool)
+        .await?;
+        Ok(result.last_insert_rowid())
+    }
+
+    /// Updates a website. Returns `false` if no website has that ID.
+    pub async fn update(
+        pool: &SqlitePool,
+        id: i64,
+        input: &WebsiteInput,
+    ) -> Result<bool, sqlx::Error> {
+        let result = sqlx::query(
+            "UPDATE websites SET name = ?, url = ?, monitoring_interval = ?, enabled = ? WHERE id = ?",
+        )
+        .bind(&input.name)
+        .bind(&input.url)
+        .bind(input.monitoring_interval)
+        .bind(input.enabled)
+        .bind(id)
+        .execute(pool)
+        .await?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    /// Turns monitoring on or off. Returns `false` if no website has that ID.
+    pub async fn set_enabled(
+        pool: &SqlitePool,
+        id: i64,
+        enabled: bool,
+    ) -> Result<bool, sqlx::Error> {
+        let result = sqlx::query("UPDATE websites SET enabled = ? WHERE id = ?")
+            .bind(enabled)
+            .bind(id)
+            .execute(pool)
+            .await?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    /// Deletes a website and (via `ON DELETE CASCADE`) its monitoring results.
+    /// Returns `false` if no website has that ID.
+    pub async fn delete(pool: &SqlitePool, id: i64) -> Result<bool, sqlx::Error> {
+        let result = sqlx::query("DELETE FROM websites WHERE id = ?")
+            .bind(id)
+            .execute(pool)
+            .await?;
+        Ok(result.rows_affected() == 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db;
+    use std::path::PathBuf;
+
+    async fn test_pool(name: &str) -> (SqlitePool, PathBuf) {
+        let dir =
+            std::env::temp_dir().join(format!("sitepulse-model-{}-{name}", std::process::id()));
+        let pool = db::connect(&dir.join("test.db")).await.unwrap();
+        (pool, dir)
+    }
+
+    fn input(name: &str) -> WebsiteInput {
+        WebsiteInput {
+            name: name.to_owned(),
+            url: format!("https://{}.example.com/", name.to_lowercase()),
+            monitoring_interval: 300,
+            enabled: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn create_find_update_delete() {
+        let (pool, dir) = test_pool("crud").await;
+
+        let id = Website::create(&pool, &input("Alpha")).await.unwrap();
+        let site = Website::find(&pool, id).await.unwrap().unwrap();
+        assert_eq!(site.name, "Alpha");
+        assert_eq!(site.monitoring_interval, 300);
+        assert!(site.enabled);
+        assert!(!site.created_at.is_empty());
+
+        let changed = WebsiteInput {
+            name: "Beta".into(),
+            monitoring_interval: 60,
+            enabled: false,
+            ..input("Alpha")
+        };
+        assert!(Website::update(&pool, id, &changed).await.unwrap());
+        let site = Website::find(&pool, id).await.unwrap().unwrap();
+        assert_eq!(
+            (site.name.as_str(), site.monitoring_interval, site.enabled),
+            ("Beta", 60, false)
+        );
+
+        assert!(Website::set_enabled(&pool, id, true).await.unwrap());
+        assert!(Website::find(&pool, id).await.unwrap().unwrap().enabled);
+
+        assert!(Website::delete(&pool, id).await.unwrap());
+        assert!(Website::find(&pool, id).await.unwrap().is_none());
+
+        pool.close().await;
+        let _ = tokio::fs::remove_dir_all(dir).await;
+    }
+
+    #[tokio::test]
+    async fn list_is_sorted_by_name() {
+        let (pool, dir) = test_pool("list").await;
+        for name in ["charlie", "Alpha", "bravo"] {
+            Website::create(&pool, &input(name)).await.unwrap();
+        }
+        let names: Vec<String> = Website::list(&pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|w| w.name)
+            .collect();
+        assert_eq!(names, ["Alpha", "bravo", "charlie"]);
+
+        pool.close().await;
+        let _ = tokio::fs::remove_dir_all(dir).await;
+    }
+
+    #[tokio::test]
+    async fn missing_website_reports_false() {
+        let (pool, dir) = test_pool("missing").await;
+        assert!(Website::find(&pool, 42).await.unwrap().is_none());
+        assert!(!Website::update(&pool, 42, &input("X")).await.unwrap());
+        assert!(!Website::set_enabled(&pool, 42, false).await.unwrap());
+        assert!(!Website::delete(&pool, 42).await.unwrap());
+
+        pool.close().await;
+        let _ = tokio::fs::remove_dir_all(dir).await;
+    }
+}
