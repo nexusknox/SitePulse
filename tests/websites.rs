@@ -203,3 +203,73 @@ async fn unknown_or_malformed_ids_return_404() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     app.cleanup().await;
 }
+
+#[tokio::test]
+async fn toggle_sets_requested_state() {
+    let app = TestApp::new("toggle").await;
+    app.post_form("/websites", VALID_FORM).await;
+    let id = Website::list(&app.pool).await.unwrap()[0].id;
+    let uri = format!("/websites/{id}/toggle");
+
+    for (value, expected, msg) in [
+        ("false", false, "disabled"),
+        ("false", false, "disabled"), // a repeated submit is harmless
+        ("true", true, "enabled"),
+    ] {
+        let (status, location, _) = app.post_form(&uri, &format!("enabled={value}")).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        assert_eq!(location, Some(format!("/websites?msg={msg}")));
+        let site = Website::find(&app.pool, id).await.unwrap().unwrap();
+        assert_eq!(site.enabled, expected, "after enabled={value}");
+    }
+
+    let (status, _, _) = app.post_form("/websites/999/toggle", "enabled=true").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn delete_removes_website_and_its_results() {
+    let app = TestApp::new("delete").await;
+    app.post_form("/websites", VALID_FORM).await;
+    let id = Website::list(&app.pool).await.unwrap()[0].id;
+
+    sqlx::query(
+        "INSERT INTO monitoring_results (website_id, checked_at, is_available) VALUES (?, ?, 1)",
+    )
+    .bind(id)
+    .bind("2026-01-01T00:00:00Z")
+    .execute(&app.pool)
+    .await
+    .unwrap();
+
+    let (_, _, body) = app.get("/websites").await;
+    assert!(body.contains(&format!(r#"action="/websites/{id}/delete""#)));
+
+    let (status, location, _) = app.post_form(&format!("/websites/{id}/delete"), "").await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(location.as_deref(), Some("/websites?msg=deleted"));
+    assert!(Website::find(&app.pool, id).await.unwrap().is_none());
+
+    let results: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM monitoring_results")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(results, 0, "monitoring results should cascade-delete");
+
+    let (status, _, _) = app.post_form(&format!("/websites/{id}/delete"), "").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn delete_is_not_reachable_by_get() {
+    let app = TestApp::new("delete-get").await;
+    app.post_form("/websites", VALID_FORM).await;
+    let id = Website::list(&app.pool).await.unwrap()[0].id;
+
+    let (status, _, _) = app.get(&format!("/websites/{id}/delete")).await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+    assert!(Website::find(&app.pool, id).await.unwrap().is_some());
+    app.cleanup().await;
+}

@@ -40,6 +40,14 @@
         <td class="muted">{{ site.created_at }}</td>
         <td class="actions">
           <a href="/websites/{{ site.id }}/edit">Edit</a>
+          <form class="inline" method="post" action="/websites/{{ site.id }}/toggle">
+            <input type="hidden" name="enabled" value="{% if site.enabled %}false{% else %}true{% endif %}">
+            <button class="link-button" type="submit">{% if site.enabled %}Disable{% else %}Enable{% endif %}</button>
+          </form>
+          <form class="inline" method="post" action="/websites/{{ site.id }}/delete"
+                data-confirm="Delete {{ site.name }}? Its monitoring history will also be removed.">
+            <button class="link-button danger" type="submit">Delete</button>
+          </form>
         </td>
       </tr>
       {% endfor %}
@@ -47,4 +55,5 @@
   </table>
 </div>
 {% endif %}
+<script src="/static/js/confirm.js" defer></script>
 {% endblock %}

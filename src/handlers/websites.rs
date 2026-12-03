@@ -125,6 +125,42 @@ pub async fn update(
     }
 }
 
+#[derive(Deserialize)]
+pub struct ToggleForm {
+    enabled: String,
+}
+
+/// Sets monitoring on or off. The form sends the desired state rather than
+/// "flip it", so submitting twice (e.g. a double click) is harmless.
+pub async fn toggle(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(form): Form<ToggleForm>,
+) -> Result<Response, AppError> {
+    let id = parse_id(&id)?;
+    let enabled = form.enabled == "true";
+    if !Website::set_enabled(&state.pool, id, enabled).await? {
+        return Err(AppError::NotFound);
+    }
+    let target = if enabled {
+        "/websites?msg=enabled"
+    } else {
+        "/websites?msg=disabled"
+    };
+    Ok(Redirect::to(target).into_response())
+}
+
+pub async fn delete(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Response, AppError> {
+    let id = parse_id(&id)?;
+    if !Website::delete(&state.pool, id).await? {
+        return Err(AppError::NotFound);
+    }
+    Ok(Redirect::to("/websites?msg=deleted").into_response())
+}
+
 /// Parses an `{id}` path segment. Anything that isn't a positive integer
 /// can't match a website, so it is a 404 rather than a 400.
 fn parse_id(raw: &str) -> Result<i64, AppError> {

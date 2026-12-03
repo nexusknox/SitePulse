@@ -24,6 +24,8 @@ pub fn router(state: AppState, static_dir: &Path) -> Router {
         .route("/websites/new", get(websites::new_form))
         .route("/websites/{id}", post(websites::update))
         .route("/websites/{id}/edit", get(websites::edit_form))
+        .route("/websites/{id}/toggle", post(websites::toggle))
+        .route("/websites/{id}/delete", post(websites::delete))
         .nest_service("/static", ServeDir::new(static_dir))
         .fallback(not_found)
         .layer(
