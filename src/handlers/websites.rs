@@ -6,18 +6,42 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use serde::Deserialize;
+use std::collections::HashMap;
 
 use crate::AppState;
 use crate::error::AppError;
+use crate::models::monitoring_result::MonitoringResult;
 use crate::models::website::Website;
 use crate::models::website_form::{FormErrors, MAX_INTERVAL_SECS, MIN_INTERVAL_SECS, WebsiteForm};
+use crate::services::monitor;
 
 #[derive(Template)]
 #[template(path = "websites.html")]
 struct WebsitesTemplate {
     title: &'static str,
-    websites: Vec<Website>,
-    message: Option<&'static str>,
+    rows: Vec<WebsiteRow>,
+    flash: Option<Flash>,
+}
+
+/// One website on the list page with its most recent check, if any.
+struct WebsiteRow {
+    site: Website,
+    last_check: Option<MonitoringResult>,
+}
+
+/// A confirmation banner. `is_error` selects the warning style.
+struct Flash {
+    text: String,
+    is_error: bool,
+}
+
+impl Flash {
+    fn info(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            is_error: false,
+        }
+    }
 }
 
 #[derive(Template)]
@@ -31,10 +55,14 @@ struct WebsiteFormTemplate<'a> {
     max_interval: i64,
 }
 
-/// Query string for the list page; `msg` is set after a redirect.
+/// Query string for the list page, set by redirects after an action.
+///
+/// `checked` holds a website ID after "Check now". Fields are strings so a
+/// malformed value is ignored instead of failing the whole request.
 #[derive(Deserialize)]
 pub struct ListQuery {
     msg: Option<String>,
+    checked: Option<String>,
 }
 
 /// Maps a `?msg=` code to its confirmation text. Only known codes are
@@ -46,7 +74,32 @@ fn flash_message(code: Option<&str>) -> Option<&'static str> {
         "deleted" => Some("Website deleted."),
         "enabled" => Some("Monitoring enabled."),
         "disabled" => Some("Monitoring disabled."),
+        "check_disabled" => {
+            Some("Monitoring is disabled for this website. Enable it to run checks.")
+        }
         _ => None,
+    }
+}
+
+/// Builds the "Check now" summary from the stored result rather than from
+/// the query string, so the banner always reflects what was saved.
+fn check_summary(site: &Website, result: &MonitoringResult) -> Flash {
+    let ms = result
+        .response_time_ms
+        .map(|ms| format!(" in {ms} ms"))
+        .unwrap_or_default();
+    if result.is_available {
+        let code = result
+            .status_code
+            .map(|c| format!("HTTP {c}"))
+            .unwrap_or_default();
+        Flash::info(format!("{}: up, {code}{ms}.", site.name))
+    } else {
+        let reason = result.error_message.as_deref().unwrap_or("unavailable");
+        Flash {
+            text: format!("{}: down. {reason}", site.name),
+            is_error: true,
+        }
     }
 }
 
@@ -54,12 +107,58 @@ pub async fn list(
     State(state): State<AppState>,
     Query(query): Query<ListQuery>,
 ) -> Result<Html<String>, AppError> {
+    let websites = Website::list(&state.pool).await?;
+    let mut latest: HashMap<i64, MonitoringResult> =
+        MonitoringResult::latest_per_website(&state.pool)
+            .await?
+            .into_iter()
+            .map(|r| (r.website_id, r))
+            .collect();
+
+    let mut flash = flash_message(query.msg.as_deref()).map(Flash::info);
+    let checked_id = query
+        .checked
+        .as_deref()
+        .and_then(|id| id.parse::<i64>().ok());
+    if let Some(id) = checked_id {
+        let site = websites.iter().find(|s| s.id == id);
+        if let (Some(site), Some(result)) = (site, latest.get(&id)) {
+            flash = Some(check_summary(site, result));
+        }
+    }
+
+    let rows = websites
+        .into_iter()
+        .map(|site| WebsiteRow {
+            // `remove` moves each result out of the map instead of cloning it.
+            last_check: latest.remove(&site.id),
+            site,
+        })
+        .collect();
+
     let page = WebsitesTemplate {
         title: "Websites",
-        websites: Website::list(&state.pool).await?,
-        message: flash_message(query.msg.as_deref()),
+        rows,
+        flash,
     };
     Ok(Html(page.render()?))
+}
+
+/// Runs a check immediately and stores the result. Disabled websites are
+/// not checked.
+pub async fn check_now(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Response, AppError> {
+    let id = parse_id(&id)?;
+    let site = Website::find(&state.pool, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if !site.enabled {
+        return Ok(Redirect::to("/websites?msg=check_disabled").into_response());
+    }
+    monitor::check_website(&state.pool, &state.http, &site).await?;
+    Ok(Redirect::to(&format!("/websites?checked={id}")).into_response())
 }
 
 pub async fn new_form() -> Result<Response, AppError> {

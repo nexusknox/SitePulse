@@ -6,7 +6,8 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
-use sitepulse::models::website::Website;
+use sitepulse::models::monitoring_result::MonitoringResult;
+use sitepulse::models::website::{Website, WebsiteInput};
 use sitepulse::services::monitor;
 use sitepulse::{AppState, db, handlers};
 use sqlx::SqlitePool;
@@ -278,5 +279,112 @@ async fn delete_is_not_reachable_by_get() {
     let (status, _, _) = app.get(&format!("/websites/{id}/delete")).await;
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
     assert!(Website::find(&app.pool, id).await.unwrap().is_some());
+    app.cleanup().await;
+}
+
+/// Starts a local site that answers /ok with 200 and /missing with 404.
+async fn spawn_target() -> std::net::SocketAddr {
+    use axum::routing::get;
+    let app = Router::new()
+        .route("/ok", get(|| async { "fine" }))
+        .route("/missing", get(|| async { StatusCode::NOT_FOUND }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    addr
+}
+
+async fn add_site(pool: &SqlitePool, name: &str, url: String, enabled: bool) -> i64 {
+    Website::create(
+        pool,
+        &WebsiteInput {
+            name: name.into(),
+            url,
+            monitoring_interval: 60,
+            enabled,
+        },
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn check_now_records_result_and_shows_summary() {
+    let app = TestApp::new("check-up").await;
+    let addr = spawn_target().await;
+    let id = add_site(&app.pool, "Local", format!("http://{addr}/ok"), true).await;
+
+    let (_, _, body) = app.get("/websites").await;
+    assert!(body.contains("Never"));
+    assert!(body.contains(&format!(r#"action="/websites/{id}/check""#)));
+
+    let (status, location, _) = app.post_form(&format!("/websites/{id}/check"), "").await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let location = location.unwrap();
+    assert_eq!(location, format!("/websites?checked={id}"));
+
+    let result = MonitoringResult::latest_for_website(&app.pool, id)
+        .await
+        .unwrap()
+        .expect("check result stored");
+    assert!(result.is_available);
+    assert_eq!(result.status_code, Some(200));
+
+    let (status, _, body) = app.get(&location).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Local: up, HTTP 200 in"), "{body}");
+    assert!(body.contains(r#"<span class="badge badge-up">Up</span>"#));
+    assert!(!body.contains("flash-error"));
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn check_now_reports_down_website() {
+    let app = TestApp::new("check-down").await;
+    let addr = spawn_target().await;
+    let id = add_site(&app.pool, "Gone", format!("http://{addr}/missing"), true).await;
+
+    let (_, location, _) = app.post_form(&format!("/websites/{id}/check"), "").await;
+    let (_, _, body) = app.get(&location.unwrap()).await;
+    assert!(body.contains("Gone: down. HTTP 404 Not Found"), "{body}");
+    assert!(body.contains("flash-error"));
+    assert!(body.contains(r#"<span class="badge badge-down">Down</span>"#));
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn disabled_website_is_not_checked() {
+    let app = TestApp::new("check-disabled").await;
+    let addr = spawn_target().await;
+    let id = add_site(&app.pool, "Paused", format!("http://{addr}/ok"), false).await;
+
+    let (_, _, body_before) = app.get("/websites").await;
+    assert!(!body_before.contains(&format!(r#"action="/websites/{id}/check""#)));
+
+    let (status, location, _) = app.post_form(&format!("/websites/{id}/check"), "").await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(location.as_deref(), Some("/websites?msg=check_disabled"));
+    assert!(
+        MonitoringResult::latest_for_website(&app.pool, id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn check_unknown_website_is_404_and_bad_query_is_ignored() {
+    let app = TestApp::new("check-missing").await;
+    let (status, _, _) = app.post_form("/websites/999/check", "").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    for uri in ["/websites?checked=abc", "/websites?checked=999"] {
+        let (status, _, body) = app.get(uri).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        assert!(!body.contains(r#"class="flash"#), "{uri}");
+    }
     app.cleanup().await;
 }

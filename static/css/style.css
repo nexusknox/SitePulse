@@ -122,6 +122,14 @@ main { padding-top: 24px; padding-bottom: 40px; }
 .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
 .badge-on { background: #e5f4e8; color: var(--ok); }
 .badge-off { background: #eceef1; color: var(--unknown); }
+.badge-up { background: #e5f4e8; color: var(--ok); }
+.badge-down { background: #fde8e8; color: var(--danger); }
+
+.flash-error { border-color: #f1c4c4; background: #fdf1f1; color: #8f1d1d; }
+
+.last-check { min-width: 180px; }
+.check-meta { display: block; margin-top: 4px; font-size: 0.82rem; color: var(--muted); }
+.check-error { display: block; margin-top: 2px; font-size: 0.82rem; color: var(--danger); overflow-wrap: anywhere; }
 
 .form { max-width: 560px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 20px; }
 .field { margin-bottom: 16px; }

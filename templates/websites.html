@@ -6,11 +6,11 @@
   <a class="button" href="/websites/new">Add website</a>
 </div>
 
-{% if let Some(message) = message %}
-<p class="flash">{{ message }}</p>
+{% if let Some(flash) = flash %}
+<p class="flash{% if flash.is_error %} flash-error{% endif %}">{{ flash.text }}</p>
 {% endif %}
 
-{% if websites.is_empty() %}
+{% if rows.is_empty() %}
 <section class="panel">
   <p class="muted">No websites registered yet. <a href="/websites/new">Add the first one</a>.</p>
 </section>
@@ -23,12 +23,13 @@
         <th>URL</th>
         <th>Interval</th>
         <th>Monitoring</th>
-        <th>Added</th>
+        <th>Last check</th>
         <th><span class="visually-hidden">Actions</span></th>
       </tr>
     </thead>
     <tbody>
-      {% for site in websites %}
+      {% for row in rows %}
+      {% let site = row.site %}
       <tr>
         <td>{{ site.name }}</td>
         <td class="url"><a href="{{ site.url }}" target="_blank" rel="noopener noreferrer">{{ site.url }}</a></td>
@@ -37,8 +38,26 @@
           {% if site.enabled %}<span class="badge badge-on">Enabled</span>
           {% else %}<span class="badge badge-off">Disabled</span>{% endif %}
         </td>
-        <td class="muted">{{ site.created_at }}</td>
+        <td class="last-check">
+          {% if let Some(check) = row.last_check %}
+            {% if check.is_available %}<span class="badge badge-up">Up</span>
+            {% else %}<span class="badge badge-down">Down</span>{% endif %}
+            <span class="check-meta">
+              {% if let Some(code) = check.status_code %}HTTP {{ code }} &middot; {% endif %}
+              {% if let Some(ms) = check.response_time_ms %}{{ ms }} ms &middot; {% endif %}
+              <time datetime="{{ check.checked_at }}">{{ check.checked_at_display() }}</time>
+            </span>
+            {% if let Some(err) = check.error_message %}<span class="check-error">{{ err }}</span>{% endif %}
+          {% else %}
+            <span class="muted">Never</span>
+          {% endif %}
+        </td>
         <td class="actions">
+          {% if site.enabled %}
+          <form class="inline" method="post" action="/websites/{{ site.id }}/check">
+            <button class="link-button" type="submit">Check now</button>
+          </form>
+          {% endif %}
           <a href="/websites/{{ site.id }}/edit">Edit</a>
           <form class="inline" method="post" action="/websites/{{ site.id }}/toggle">
             <input type="hidden" name="enabled" value="{% if site.enabled %}false{% else %}true{% endif %}">
