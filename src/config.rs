@@ -2,10 +2,13 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::time::Duration;
 
 const DEFAULT_BIND_ADDR: &str = "127.0.0.1:3000";
 const DEFAULT_DATABASE_PATH: &str = "data/sitepulse.db";
 const DEFAULT_STATIC_DIR: &str = "static";
+const DEFAULT_REQUEST_TIMEOUT_SECS: u64 = 10;
+const MAX_REQUEST_TIMEOUT_SECS: u64 = 60;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -15,6 +18,9 @@ pub struct Config {
     pub database_path: PathBuf,
     /// Directory containing static assets such as CSS (`SITEPULSE_STATIC_DIR`).
     pub static_dir: PathBuf,
+    /// Maximum time a single website check may take
+    /// (`SITEPULSE_REQUEST_TIMEOUT_SECS`, 1-60 seconds).
+    pub request_timeout: Duration,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -23,6 +29,10 @@ pub enum ConfigError {
         "SITEPULSE_BIND_ADDR {value:?} is not a valid socket address (expected e.g. 127.0.0.1:3000)"
     )]
     InvalidBindAddr { value: String },
+    #[error(
+        "SITEPULSE_REQUEST_TIMEOUT_SECS {value:?} must be a whole number of seconds from 1 to 60"
+    )]
+    InvalidRequestTimeout { value: String },
 }
 
 impl Config {
@@ -49,8 +59,22 @@ impl Config {
             .parse()
             .map_err(|_| ConfigError::InvalidBindAddr { value: bind_value })?;
 
+        let timeout_value = get(
+            "SITEPULSE_REQUEST_TIMEOUT_SECS",
+            &DEFAULT_REQUEST_TIMEOUT_SECS.to_string(),
+        );
+        let request_timeout = timeout_value
+            .parse::<u64>()
+            .ok()
+            .filter(|secs| (1..=MAX_REQUEST_TIMEOUT_SECS).contains(secs))
+            .map(Duration::from_secs)
+            .ok_or(ConfigError::InvalidRequestTimeout {
+                value: timeout_value,
+            })?;
+
         Ok(Self {
             bind_addr,
+            request_timeout,
             database_path: get("SITEPULSE_DATABASE_PATH", DEFAULT_DATABASE_PATH).into(),
             static_dir: get("SITEPULSE_STATIC_DIR", DEFAULT_STATIC_DIR).into(),
         })
@@ -76,6 +100,24 @@ mod tests {
         assert_eq!(cfg.bind_addr.to_string(), DEFAULT_BIND_ADDR);
         assert_eq!(cfg.database_path, PathBuf::from(DEFAULT_DATABASE_PATH));
         assert_eq!(cfg.static_dir, PathBuf::from(DEFAULT_STATIC_DIR));
+        assert_eq!(cfg.request_timeout, Duration::from_secs(10));
+    }
+
+    #[test]
+    fn reads_request_timeout() {
+        let cfg = config_from(&[("SITEPULSE_REQUEST_TIMEOUT_SECS", "25")]).unwrap();
+        assert_eq!(cfg.request_timeout, Duration::from_secs(25));
+    }
+
+    #[test]
+    fn rejects_out_of_range_request_timeout() {
+        for bad in ["0", "61", "-5", "1.5", "ten"] {
+            let err = config_from(&[("SITEPULSE_REQUEST_TIMEOUT_SECS", bad)]).unwrap_err();
+            assert!(
+                matches!(err, ConfigError::InvalidRequestTimeout { .. }),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

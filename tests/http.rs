@@ -1,10 +1,12 @@
 //! End-to-end tests that send requests through the full router.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
+use sitepulse::services::monitor;
 use sitepulse::{AppState, db, handlers};
 // `oneshot` sends a single request to a service without starting a real server.
 use tower::ServiceExt;
@@ -14,7 +16,8 @@ async fn test_app(name: &str) -> (Router, PathBuf) {
     let dir = std::env::temp_dir().join(format!("sitepulse-http-{}-{name}", std::process::id()));
     let pool = db::connect(&dir.join("test.db")).await.unwrap();
     let static_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("static");
-    (handlers::router(AppState { pool }, &static_dir), dir)
+    let http = monitor::build_client(Duration::from_secs(2)).unwrap();
+    (handlers::router(AppState { pool, http }, &static_dir), dir)
 }
 
 async fn get(app: Router, uri: &str) -> (StatusCode, String, String) {

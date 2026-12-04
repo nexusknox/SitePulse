@@ -1,11 +1,13 @@
 //! End-to-end tests for the website management pages.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use sitepulse::models::website::Website;
+use sitepulse::services::monitor;
 use sitepulse::{AppState, db, handlers};
 use sqlx::SqlitePool;
 use tower::ServiceExt;
@@ -22,7 +24,12 @@ impl TestApp {
             std::env::temp_dir().join(format!("sitepulse-websites-{}-{name}", std::process::id()));
         let pool = db::connect(&dir.join("test.db")).await.unwrap();
         let static_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("static");
-        let router = handlers::router(AppState { pool: pool.clone() }, &static_dir);
+        let http = monitor::build_client(Duration::from_secs(2)).unwrap();
+        let state = AppState {
+            pool: pool.clone(),
+            http,
+        };
+        let router = handlers::router(state, &static_dir);
         Self { router, pool, dir }
     }
 

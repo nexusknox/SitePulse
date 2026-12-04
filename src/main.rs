@@ -1,4 +1,4 @@
-use sitepulse::{AppState, config::Config, db, handlers};
+use sitepulse::{AppState, config::Config, db, handlers, services::monitor};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -15,7 +15,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = db::connect(&config.database_path).await?;
     tracing::info!(path = %config.database_path.display(), "database ready");
 
-    let app = handlers::router(AppState { pool: pool.clone() }, &config.static_dir);
+    let http = monitor::build_client(config.request_timeout)?;
+    tracing::info!(timeout = ?config.request_timeout, "HTTP client ready");
+
+    let state = AppState {
+        pool: pool.clone(),
+        http,
+    };
+    let app = handlers::router(state, &config.static_dir);
 
     let listener = TcpListener::bind(config.bind_addr).await?;
     tracing::info!("listening on http://{}", listener.local_addr()?);
