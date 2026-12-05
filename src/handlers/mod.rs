@@ -1,5 +1,6 @@
 //! HTTP routing and request handlers.
 
+mod chart;
 mod dashboard;
 mod websites;
 

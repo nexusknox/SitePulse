@@ -50,14 +50,94 @@
   </dl>
 </section>
 
+<nav class="range-picker" aria-label="Time range">
+  {% for option in ranges %}
+  <a href="/websites/{{ site.id }}?range={{ option.key() }}"{% if *option == range %} aria-current="page"{% endif %}>{{ option.label() }}</a>
+  {% endfor %}
+</nav>
+
+<section class="stats" aria-label="Statistics for the {{ range.label()|lower }}">
+  <div class="stat">
+    <span class="stat-label">Uptime</span>
+    <span class="stat-value" id="stat-uptime">{{ stats.uptime_display() }}</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label"><span class="dot dot-operational" aria-hidden="true"></span>Successful checks</span>
+    <span class="stat-value" id="stat-successful">{{ stats.successful }}</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label"><span class="dot dot-down" aria-hidden="true"></span>Failed checks</span>
+    <span class="stat-value{% if stats.failed > 0 %} text-down{% endif %}" id="stat-failed">{{ stats.failed }}</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Average response time</span>
+    <span class="stat-value" id="stat-avg">{{ stats.avg_response_display() }}</span>
+  </div>
+</section>
+<details class="method">
+  <summary>How are these numbers calculated?</summary>
+  <p>
+    All figures come from the checks stored for the {{ range.label()|lower }}
+    ({{ stats.total }} in total). A check is <strong>successful</strong> when the
+    website answered with HTTP status 200&ndash;399; anything else, including
+    timeouts and connection errors, is <strong>failed</strong>.
+  </p>
+  <p>
+    <strong>Uptime</strong> = successful checks &divide; all checks &times; 100,
+    rounded down to two decimals, so a single failure never shows as 100%.
+    Every check counts the same, and time when no checks ran (monitoring
+    disabled or SitePulse stopped) is not counted as up or down.
+  </p>
+  <p>
+    <strong>Average response time</strong> uses successful checks only, because
+    a failed check records the time limit or error time rather than a real
+    response.
+  </p>
+</details>
+
 <section class="panel">
-  <h2>Recent checks</h2>
-  {% if recent.is_empty() %}
+  <h2>Response time</h2>
+  {% if chart.has_points() %}
+  <figure class="chart">
+    <svg viewBox="{{ chart.view_box }}" role="img" aria-label="{{ chart.summary }}" preserveAspectRatio="xMidYMid meet">
+      {% for tick in chart.y_ticks %}
+      <line class="grid" x1="{{ chart.plot_left }}" x2="{{ chart.plot_right }}" y1="{{ tick.pos }}" y2="{{ tick.pos }}"></line>
+      <text class="axis-label" x="{{ chart.plot_left }}" y="{{ tick.pos }}" dx="-8" dy="4" text-anchor="end">{{ tick.label }}</text>
+      {% endfor %}
+      {% for tick in chart.x_ticks %}
+      <text class="axis-label" x="{{ tick.pos }}" y="{{ chart.view_box_height() }}" dy="-8" text-anchor="{% if loop.first %}start{% else if loop.last %}end{% else %}middle{% endif %}">{{ tick.label }}</text>
+      {% endfor %}
+      {% for mark in chart.failures %}
+      <rect class="fail-mark" x="{{ mark.x }}" y="{{ chart.fail_y }}" width="{{ mark.width }}" height="{{ chart.fail_height }}"><title>{{ mark.title }}</title></rect>
+      {% endfor %}
+      {% for line in chart.lines %}
+      <polyline class="line" points="{{ line }}"></polyline>
+      {% endfor %}
+      {% for point in chart.points %}
+      <circle class="point" cx="{{ point.x }}" cy="{{ point.y }}" r="3"><title>{{ point.title }}</title></circle>
+      {% endfor %}
+    </svg>
+    <figcaption class="muted small">
+      Average response time of successful checks per {{ chart.bucket_label }} (UTC).
+      <span class="legend-fail" aria-hidden="true"></span> Red marks show periods with failed checks.
+      Hover a point for details.
+    </figcaption>
+  </figure>
+  {% else %}
+  <p class="muted">No successful checks in the {{ range.label()|lower }}, so there is no response time to chart.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>History</h2>
+  {% if history.is_empty() %}
   <p class="muted">
-    {% if site.enabled %}This website has not been checked yet. It is checked automatically once it is due.
-    {% else %}This website has not been checked. Enable monitoring to start checks.{% endif %}
+    {% if latest.is_none() %}This website has not been checked yet.{% else %}No checks in the {{ range.label()|lower }}.{% endif %}
+    {% if site.enabled %}Enabled websites are checked automatically once they are due.
+    {% else %}Enable monitoring to start checks.{% endif %}
   </p>
   {% else %}
+  <p class="muted small">Showing checks {{ pager.first }}&ndash;{{ pager.last }} of {{ pager.total }}, newest first.</p>
   <div class="table-wrap flat">
     <table class="table">
       <thead>
@@ -69,7 +149,7 @@
         </tr>
       </thead>
       <tbody>
-        {% for check in recent %}
+        {% for check in history %}
         <tr>
           <td><time datetime="{{ check.checked_at }}">{{ check.checked_at_display() }}</time></td>
           <td>
@@ -84,6 +164,13 @@
       </tbody>
     </table>
   </div>
+  {% if pager.pages > 1 %}
+  <nav class="pager" aria-label="History pages">
+    {% if pager.has_newer() %}<a href="/websites/{{ site.id }}?range={{ range.key() }}&amp;page={{ pager.page - 1 }}" rel="prev">&larr; Newer</a>{% endif %}
+    <span class="muted">Page {{ pager.page }} of {{ pager.pages }}</span>
+    {% if pager.has_older() %}<a href="/websites/{{ site.id }}?range={{ range.key() }}&amp;page={{ pager.page + 1 }}" rel="next">Older &rarr;</a>{% endif %}
+  </nav>
+  {% endif %}
   {% endif %}
 </section>
 </div>

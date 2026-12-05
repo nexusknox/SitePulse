@@ -10,6 +10,8 @@ use std::collections::HashMap;
 
 use crate::AppState;
 use crate::error::AppError;
+use crate::handlers::chart::ResponseChart;
+use crate::models::history::{Bucket, RangeStats, TimeRange, Window};
 use crate::models::monitoring_result::MonitoringResult;
 use crate::models::status::SiteStatus;
 use crate::models::website::Website;
@@ -45,8 +47,8 @@ impl Flash {
     }
 }
 
-/// How many recent checks the website detail page lists.
-const DETAIL_RECENT_CHECKS: i64 = 20;
+/// How many checks one page of a website's history lists.
+const HISTORY_PAGE_SIZE: i64 = 50;
 
 #[derive(Template)]
 #[template(path = "website.html")]
@@ -55,8 +57,45 @@ struct WebsiteTemplate {
     site: Website,
     status: SiteStatus,
     latest: Option<MonitoringResult>,
-    recent: Vec<MonitoringResult>,
     flash: Option<Flash>,
+    range: TimeRange,
+    ranges: [TimeRange; 3],
+    stats: RangeStats,
+    chart: ResponseChart,
+    history: Vec<MonitoringResult>,
+    pager: Pager,
+}
+
+/// Position within a paginated history.
+struct Pager {
+    page: i64,
+    pages: i64,
+    /// 1-based numbers of the first and last check shown.
+    first: i64,
+    last: i64,
+    total: i64,
+}
+
+impl Pager {
+    fn new(page: i64, total: i64) -> Self {
+        let pages = ((total + HISTORY_PAGE_SIZE - 1) / HISTORY_PAGE_SIZE).max(1);
+        let first = (page - 1) * HISTORY_PAGE_SIZE + 1;
+        Self {
+            page,
+            pages,
+            first,
+            last: (first + HISTORY_PAGE_SIZE - 1).min(total),
+            total,
+        }
+    }
+
+    fn has_newer(&self) -> bool {
+        self.page > 1
+    }
+
+    fn has_older(&self) -> bool {
+        self.page < self.pages
+    }
 }
 
 #[derive(Template)]
@@ -166,21 +205,53 @@ pub async fn list(
 pub struct DetailQuery {
     msg: Option<String>,
     checked: Option<String>,
+    range: Option<String>,
+    page: Option<String>,
 }
 
-/// Details for one website: settings, current status and recent checks.
+/// Details for one website: settings, current status, statistics and a
+/// response time chart for the selected range, and paginated history.
 pub async fn show(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Query(query): Query<DetailQuery>,
 ) -> Result<Html<String>, AppError> {
     let id = parse_id(&id)?;
+    let range = match query.range.as_deref() {
+        None | Some("") => TimeRange::Last24Hours,
+        Some(value) => TimeRange::parse(value)
+            .ok_or(AppError::BadRequest("Unknown time range. Choose 24h, 7d or 30d."))?,
+    };
+    let page = match query.page.as_deref() {
+        None | Some("") => 1,
+        Some(value) => value
+            .parse::<i64>()
+            .ok()
+            .filter(|page| *page >= 1)
+            .ok_or(AppError::BadRequest("Page must be a whole number from 1 upwards."))?,
+    };
     let site = Website::find(&state.pool, id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let recent =
-        MonitoringResult::recent_for_website(&state.pool, id, DETAIL_RECENT_CHECKS).await?;
-    let latest = recent.first().cloned();
+
+    // The current status always uses the newest check, whatever the range.
+    let latest = MonitoringResult::latest_for_website(&state.pool, id).await?;
+    let window = Window::ending_now(&state.pool, range).await?;
+    let stats = RangeStats::for_website(&state.pool, id, &window).await?;
+    let pager = Pager::new(page, stats.total);
+    if page > pager.pages {
+        return Err(AppError::NotFound);
+    }
+    let history = MonitoringResult::page_in_window(
+        &state.pool,
+        id,
+        &window,
+        HISTORY_PAGE_SIZE,
+        (page - 1) * HISTORY_PAGE_SIZE,
+    )
+    .await?;
+    let buckets = Bucket::for_website(&state.pool, id, &window, range).await?;
+    let chart = ResponseChart::build(&buckets, &window, range);
 
     let mut flash = flash_message(query.msg.as_deref()).map(Flash::info);
     if query.checked.is_some()
@@ -194,8 +265,13 @@ pub async fn show(
         status: SiteStatus::of(&site, latest.as_ref()),
         site,
         latest,
-        recent,
         flash,
+        range,
+        ranges: TimeRange::ALL,
+        stats,
+        chart,
+        history,
+        pager,
     };
     Ok(Html(page.render()?))
 }

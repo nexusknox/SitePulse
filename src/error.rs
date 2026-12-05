@@ -14,6 +14,9 @@ use crate::handlers::error_page;
 pub enum AppError {
     #[error("not found")]
     NotFound,
+    /// The request was malformed; the message is shown to the user.
+    #[error("bad request: {0}")]
+    BadRequest(&'static str),
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
     #[error("template error: {0}")]
@@ -30,6 +33,7 @@ impl IntoResponse for AppError {
                 StatusCode::NOT_FOUND,
                 "The page you are looking for does not exist.",
             ),
+            AppError::BadRequest(message) => error_page(StatusCode::BAD_REQUEST, message),
             AppError::Database(_) | AppError::Template(_) => {
                 tracing::error!(error = %self, "request failed");
                 error_page(

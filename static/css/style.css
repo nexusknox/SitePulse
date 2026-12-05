@@ -181,3 +181,36 @@ main { padding-top: 24px; padding-bottom: 40px; }
 .refresh-status { margin: 0; font-size: 0.85rem; }
 .detail-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
 .detail-top .breadcrumb { margin: 0; }
+
+/* Website history: range picker, method note, chart and pager */
+.small { font-size: 0.85rem; }
+
+.range-picker { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; }
+.range-picker a {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+.range-picker a:hover { color: var(--text); }
+.range-picker a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+.method { margin: -4px 0 16px; font-size: 0.9rem; color: var(--muted); }
+.method summary { cursor: pointer; color: var(--accent); }
+.method p { margin: 8px 0 0; max-width: 70ch; }
+
+.chart { margin: 0; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .grid { stroke: var(--border); stroke-width: 1; }
+.chart .axis-label { fill: var(--muted); font-size: 12px; }
+.chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .point { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; }
+.chart .point:hover { fill: var(--accent); }
+.chart .fail-mark { fill: var(--danger); }
+.chart figcaption { margin-top: 8px; }
+.legend-fail { display: inline-block; width: 10px; height: 6px; margin: 0 2px 1px 4px; background: var(--danger); vertical-align: middle; }
+
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 28px; }
