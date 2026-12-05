@@ -9,6 +9,8 @@ const DEFAULT_DATABASE_PATH: &str = "data/sitepulse.db";
 const DEFAULT_STATIC_DIR: &str = "static";
 const DEFAULT_REQUEST_TIMEOUT_SECS: u64 = 10;
 const MAX_REQUEST_TIMEOUT_SECS: u64 = 60;
+const DEFAULT_MAX_CONCURRENT_CHECKS: usize = 5;
+const MAX_CONCURRENT_CHECKS_LIMIT: usize = 50;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -21,6 +23,9 @@ pub struct Config {
     /// Maximum time a single website check may take
     /// (`SITEPULSE_REQUEST_TIMEOUT_SECS`, 1-60 seconds).
     pub request_timeout: Duration,
+    /// Maximum number of website checks the scheduler runs at the same time
+    /// (`SITEPULSE_MAX_CONCURRENT_CHECKS`, 1-50).
+    pub max_concurrent_checks: usize,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -33,6 +38,8 @@ pub enum ConfigError {
         "SITEPULSE_REQUEST_TIMEOUT_SECS {value:?} must be a whole number of seconds from 1 to 60"
     )]
     InvalidRequestTimeout { value: String },
+    #[error("SITEPULSE_MAX_CONCURRENT_CHECKS {value:?} must be a whole number from 1 to 50")]
+    InvalidMaxConcurrentChecks { value: String },
 }
 
 impl Config {
@@ -72,9 +79,22 @@ impl Config {
                 value: timeout_value,
             })?;
 
+        let concurrency_value = get(
+            "SITEPULSE_MAX_CONCURRENT_CHECKS",
+            &DEFAULT_MAX_CONCURRENT_CHECKS.to_string(),
+        );
+        let max_concurrent_checks = concurrency_value
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (1..=MAX_CONCURRENT_CHECKS_LIMIT).contains(n))
+            .ok_or(ConfigError::InvalidMaxConcurrentChecks {
+                value: concurrency_value,
+            })?;
+
         Ok(Self {
             bind_addr,
             request_timeout,
+            max_concurrent_checks,
             database_path: get("SITEPULSE_DATABASE_PATH", DEFAULT_DATABASE_PATH).into(),
             static_dir: get("SITEPULSE_STATIC_DIR", DEFAULT_STATIC_DIR).into(),
         })
@@ -101,6 +121,24 @@ mod tests {
         assert_eq!(cfg.database_path, PathBuf::from(DEFAULT_DATABASE_PATH));
         assert_eq!(cfg.static_dir, PathBuf::from(DEFAULT_STATIC_DIR));
         assert_eq!(cfg.request_timeout, Duration::from_secs(10));
+        assert_eq!(cfg.max_concurrent_checks, DEFAULT_MAX_CONCURRENT_CHECKS);
+    }
+
+    #[test]
+    fn reads_max_concurrent_checks() {
+        let cfg = config_from(&[("SITEPULSE_MAX_CONCURRENT_CHECKS", "12")]).unwrap();
+        assert_eq!(cfg.max_concurrent_checks, 12);
+    }
+
+    #[test]
+    fn rejects_out_of_range_max_concurrent_checks() {
+        for bad in ["0", "51", "-1", "many"] {
+            let err = config_from(&[("SITEPULSE_MAX_CONCURRENT_CHECKS", bad)]).unwrap_err();
+            assert!(
+                matches!(err, ConfigError::InvalidMaxConcurrentChecks { .. }),
+                "{bad}"
+            );
+        }
     }
 
     #[test]
