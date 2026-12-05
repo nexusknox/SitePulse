@@ -178,3 +178,6 @@ main { padding-top: 24px; padding-bottom: 40px; }
 .details { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0; }
 .details dt { color: var(--muted); font-size: 0.9rem; }
 .details dd { margin: 0; overflow-wrap: anywhere; }
+.refresh-status { margin: 0; font-size: 0.85rem; }
+.detail-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.detail-top .breadcrumb { margin: 0; }

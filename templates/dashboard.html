@@ -3,7 +3,10 @@
 {% block content %}
 <div class="page-head">
   <h1 class="page-title">{{ title }}</h1>
+  <p class="refresh-status muted" data-refresh-status aria-live="polite">Updates automatically every 15 seconds.</p>
 </div>
+
+<div data-refresh="15">
 
 <section class="stats" aria-label="Summary">
   <div class="stat">
@@ -104,4 +107,6 @@
   </div>
   {% endif %}
 </section>
+</div>
+<script src="/static/js/refresh.js" defer></script>
 {% endblock %}
