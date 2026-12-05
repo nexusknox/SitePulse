@@ -1,28 +1,107 @@
 {% extends "base.html" %}
 
 {% block content %}
-<h1 class="page-title">{{ title }}</h1>
+<div class="page-head">
+  <h1 class="page-title">{{ title }}</h1>
+</div>
 
-<section class="stats">
+<section class="stats" aria-label="Summary">
   <div class="stat">
     <span class="stat-label">Monitored websites</span>
-    <span class="stat-value">{{ website_count }}</span>
+    <span class="stat-value" id="stat-total">{{ summary.total }}</span>
   </div>
   <div class="stat">
-    <span class="stat-label">Operational</span>
-    <span class="stat-value status-unknown">&mdash;</span>
+    <span class="stat-label"><span class="dot dot-operational" aria-hidden="true"></span>Operational</span>
+    <span class="stat-value" id="stat-operational">{{ summary.operational }}</span>
   </div>
   <div class="stat">
-    <span class="stat-label">Down</span>
-    <span class="stat-value status-unknown">&mdash;</span>
+    <span class="stat-label"><span class="dot dot-down" aria-hidden="true"></span>Down</span>
+    <span class="stat-value{% if summary.down > 0 %} text-down{% endif %}" id="stat-down">{{ summary.down }}</span>
   </div>
+  <div class="stat">
+    <span class="stat-label">Average response</span>
+    <span class="stat-value" id="stat-avg">
+      {% if let Some(ms) = summary.avg_response_ms %}{{ ms }}<small> ms</small>{% else %}&mdash;{% endif %}
+    </span>
+  </div>
+</section>
+{% if summary.disabled > 0 || summary.unknown > 0 %}
+<p class="stat-note muted">
+  {% if summary.unknown > 0 %}{{ summary.unknown }} awaiting first check.{% endif %}
+  {% if summary.disabled > 0 %}{{ summary.disabled }} with monitoring disabled.{% endif %}
+</p>
+{% endif %}
+
+<section class="panel">
+  <h2>Websites</h2>
+  {% if sites.is_empty() %}
+  <p class="muted">No websites registered yet. <a href="/websites/new">Add the first one</a> to start monitoring.</p>
+  {% else %}
+  <div class="table-wrap flat">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Status</th>
+          <th>Name</th>
+          <th>URL</th>
+          <th>Response time</th>
+          <th>Last checked</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in sites %}
+        <tr>
+          <td><span class="badge status-{{ row.status.css() }}">{{ row.status.label() }}</span></td>
+          <td>{{ row.site.name }}</td>
+          <td class="url"><a href="{{ row.site.url }}" target="_blank" rel="noopener noreferrer">{{ row.site.url }}</a></td>
+          {% if let Some(check) = row.latest %}
+          <td>{% if let Some(ms) = check.response_time_ms %}{{ ms }} ms{% else %}&mdash;{% endif %}</td>
+          <td><time datetime="{{ check.checked_at }}">{{ check.checked_at_display() }}</time></td>
+          {% else %}
+          <td>&mdash;</td>
+          <td class="muted">Never</td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
 </section>
 
 <section class="panel">
   <h2>Recent checks</h2>
-  <p class="muted">
-    No monitoring results yet. Once websites are registered and checked,
-    their status and response times will appear here.
-  </p>
+  {% if recent.is_empty() %}
+  <p class="muted">No monitoring results yet. Enabled websites are checked automatically.</p>
+  {% else %}
+  <div class="table-wrap flat">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Checked</th>
+          <th>Website</th>
+          <th>Result</th>
+          <th>HTTP</th>
+          <th>Response time</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for check in recent %}
+        <tr>
+          <td><time datetime="{{ check.result.checked_at }}">{{ check.result.checked_at_display() }}</time></td>
+          <td>{{ check.website_name }}</td>
+          <td>
+            {% if check.result.is_available %}<span class="badge badge-up">Up</span>
+            {% else %}<span class="badge badge-down">Down</span>{% endif %}
+            {% if let Some(err) = check.result.error_message %}<span class="check-error">{{ err }}</span>{% endif %}
+          </td>
+          <td>{% if let Some(code) = check.result.status_code %}{{ code }}{% else %}&mdash;{% endif %}</td>
+          <td>{% if let Some(ms) = check.result.response_time_ms %}{{ ms }} ms{% else %}&mdash;{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
 </section>
 {% endblock %}

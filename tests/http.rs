@@ -59,8 +59,9 @@ async fn homepage_renders_dashboard() {
     assert!(content_type.starts_with("text/html"), "{content_type}");
     assert!(body.contains("<title>Dashboard · SitePulse</title>"));
     assert!(body.contains(r#"href="/static/css/style.css""#));
-    // Count comes from the (empty) websites table.
-    assert!(body.contains(r#"<span class="stat-value">0</span>"#));
+    // Counts come from the (empty) websites table.
+    assert!(body.contains(r#"id="stat-total">0</span>"#));
+    assert!(body.contains("No websites registered yet"));
 
     let _ = tokio::fs::remove_dir_all(dir).await;
 }

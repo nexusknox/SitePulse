@@ -65,8 +65,6 @@ main { padding-top: 24px; padding-bottom: 40px; }
 .stat-label { font-size: 0.85rem; color: var(--muted); }
 .stat-value { font-size: 1.75rem; font-weight: 700; }
 
-.status-unknown { color: var(--unknown); }
-
 .panel h2 { font-size: 1.1rem; margin: 0 0 8px; }
 .panel p { margin: 0 0 8px; }
 
@@ -156,3 +154,22 @@ main { padding-top: 24px; padding-bottom: 40px; }
   font-size: 0.85rem;
   color: var(--muted);
 }
+
+/* Status indicators: colour plus a text label, never colour alone. */
+.status-operational { background: #e5f4e8; color: var(--ok); }
+.status-down { background: #fde8e8; color: var(--danger); }
+.status-disabled { background: #eceef1; color: var(--unknown); }
+.status-unknown { background: #fdf3dc; color: #8a5a00; }
+.badge.status-operational::before, .badge.status-down::before,
+.badge.status-disabled::before, .badge.status-unknown::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px;
+  border-radius: 50%; background: currentColor; vertical-align: 1px;
+}
+.dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; }
+.dot-operational { background: var(--ok); }
+.dot-down { background: var(--danger); }
+.text-down { color: var(--danger); }
+.stat-value small { font-size: 0.9rem; font-weight: 600; color: var(--muted); }
+.stat-note { margin: -6px 0 16px; font-size: 0.88rem; }
+.panel { margin-bottom: 16px; }
+.table-wrap.flat { border: 0; border-radius: 0; margin: 0 -16px -16px; }
