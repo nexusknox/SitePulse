@@ -143,10 +143,13 @@ impl ResponseChart {
 
         let checks: i64 = buckets.iter().map(|b| b.total).sum();
         let failed: i64 = buckets.iter().map(|b| b.failed).sum();
-        let summary = if points.is_empty() {
+        let summary = if checks == 0 {
+            format!("No checks in the {}.", range.label().to_lowercase())
+        } else if points.is_empty() {
             format!(
-                "No successful checks in the {}.",
-                range.label().to_lowercase()
+                "Response time chart for the {}: all {} checks failed, so there are no response times.",
+                range.label().to_lowercase(),
+                checks,
             )
         } else {
             format!(
@@ -186,6 +189,12 @@ impl ResponseChart {
     /// True when there is at least one point to draw.
     pub fn has_points(&self) -> bool {
         !self.points.is_empty()
+    }
+
+    /// True when there is anything to draw: points or failure marks. A
+    /// website that only failed still gets a chart showing when it failed.
+    pub fn has_data(&self) -> bool {
+        self.has_points() || !self.failures.is_empty()
     }
 }
 
@@ -346,8 +355,22 @@ mod tests {
     #[test]
     fn empty_history_has_no_points() {
         let chart = ResponseChart::build(&[], &window(), TimeRange::Last7Days);
-        assert!(!chart.has_points());
+        assert!(!chart.has_data());
         assert!(chart.lines.is_empty());
-        assert_eq!(chart.summary, "No successful checks in the last 7 days.");
+        assert_eq!(chart.summary, "No checks in the last 7 days.");
+    }
+
+    #[test]
+    fn failures_alone_still_produce_a_chart() {
+        let buckets = [bucket(2, 3, 3, None)];
+        let chart = ResponseChart::build(&buckets, &window(), TimeRange::Last24Hours);
+        assert!(!chart.has_points());
+        assert!(chart.has_data());
+        assert_eq!(chart.failures.len(), 1);
+        assert!(
+            chart.summary.contains("all 3 checks failed"),
+            "{}",
+            chart.summary
+        );
     }
 }

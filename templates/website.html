@@ -97,7 +97,7 @@
 
 <section class="panel">
   <h2>Response time</h2>
-  {% if chart.has_points() %}
+  {% if chart.has_data() %}
   <figure class="chart">
     <svg viewBox="{{ chart.view_box }}" role="img" aria-label="{{ chart.summary }}" preserveAspectRatio="xMidYMid meet">
       {% for tick in chart.y_ticks %}
@@ -121,10 +121,11 @@
       Average response time of successful checks per {{ chart.bucket_label }} (UTC).
       <span class="legend-fail" aria-hidden="true"></span> Red marks show periods with failed checks.
       Hover a point for details.
+      {% if !chart.has_points() %}<br>Every check in this range failed, so there are no response times to plot.{% endif %}
     </figcaption>
   </figure>
   {% else %}
-  <p class="muted">No successful checks in the {{ range.label()|lower }}, so there is no response time to chart.</p>
+  <p class="muted">No checks in the {{ range.label()|lower }}, so there is no response time to chart.</p>
   {% endif %}
 </section>
 

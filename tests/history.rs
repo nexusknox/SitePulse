@@ -189,6 +189,24 @@ async fn chart_plots_response_times_and_marks_failures() {
 }
 
 #[tokio::test]
+async fn always_down_website_still_shows_when_it_failed() {
+    let app = TestApp::new("down").await;
+    let id = app.add_site("Down").await;
+    app.add_check(id, 5, false, 10_000).await;
+    app.add_check(id, 40, false, 10_000).await;
+
+    let (_, body) = app.get(&format!("/websites/{id}")).await;
+    assert_eq!(stat(&body, "stat-uptime"), "0.00%");
+    assert_eq!(stat(&body, "stat-avg"), "—");
+    assert!(body.contains("<svg"));
+    assert_eq!(body.matches(r#"<rect class="fail-mark""#).count(), 2);
+    assert_eq!(body.matches(r#"<circle class="point""#).count(), 0);
+    assert!(body.contains("Every check in this range failed"));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn history_is_paginated_within_the_range() {
     let app = TestApp::new("pages").await;
     let id = app.add_site("Busy").await;
