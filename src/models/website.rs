@@ -64,6 +64,31 @@ impl Website {
         .await
     }
 
+    /// Enabled websites that are due for a check: those with no result
+    /// recorded within their monitoring interval (including websites that
+    /// have never been checked).
+    ///
+    /// The cutoff is computed by SQLite in the same format as `checked_at`,
+    /// so the comparison is a plain text comparison that can use the
+    /// `(website_id, checked_at)` index. A manual "Check now" also counts
+    /// as a check, so it pushes the next scheduled check back.
+    pub async fn due_for_check(pool: &SqlitePool) -> Result<Vec<Website>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT id, name, url, monitoring_interval, enabled, created_at
+             FROM websites w
+             WHERE enabled = 1
+               AND NOT EXISTS (
+                   SELECT 1 FROM monitoring_results r
+                   WHERE r.website_id = w.id
+                     AND r.checked_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now',
+                                                 '-' || w.monitoring_interval || ' seconds')
+               )
+             ORDER BY id",
+        )
+        .fetch_all(pool)
+        .await
+    }
+
     /// Inserts a website and returns its new ID.
     pub async fn create(pool: &SqlitePool, input: &WebsiteInput) -> Result<i64, sqlx::Error> {
         let result = sqlx::query(
@@ -212,6 +237,41 @@ mod tests {
             .map(|w| w.name)
             .collect();
         assert_eq!(names, ["Alpha", "bravo", "charlie"]);
+
+        pool.close().await;
+        let _ = tokio::fs::remove_dir_all(dir).await;
+    }
+
+    #[tokio::test]
+    async fn due_for_check_respects_interval_and_enabled() {
+        let (pool, dir) = test_pool("due").await;
+        let never = Website::create(&pool, &input("Never")).await.unwrap();
+        let fresh = Website::create(&pool, &input("Fresh")).await.unwrap();
+        let stale = Website::create(&pool, &input("Stale")).await.unwrap();
+        let off = Website::create(&pool, &input("Off")).await.unwrap();
+        Website::set_enabled(&pool, off, false).await.unwrap();
+
+        // `fresh` was checked 10 seconds ago, `stale` 10 minutes ago; both
+        // use a 300-second interval.
+        for (id, age) in [(fresh, "-10 seconds"), (stale, "-600 seconds")] {
+            sqlx::query(
+                "INSERT INTO monitoring_results (website_id, checked_at, is_available)
+                 VALUES (?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?), 1)",
+            )
+            .bind(id)
+            .bind(age)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let due: Vec<i64> = Website::due_for_check(&pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|w| w.id)
+            .collect();
+        assert_eq!(due, [never, stale]);
 
         pool.close().await;
         let _ = tokio::fs::remove_dir_all(dir).await;
