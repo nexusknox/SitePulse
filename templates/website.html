@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block content %}
+<p class="breadcrumb"><a href="/">Dashboard</a> / <a href="/websites">Websites</a></p>
+<div class="page-head">
+  <h1 class="page-title">
+    {{ site.name }}
+    <span class="badge status-{{ status.css() }}">{{ status.label() }}</span>
+  </h1>
+  <div class="actions">
+    {% if site.enabled %}
+    <form class="inline" method="post" action="/websites/{{ site.id }}/check?from=detail">
+      <button class="button" type="submit">Check now</button>
+    </form>
+    {% endif %}
+    <a href="/websites/{{ site.id }}/edit">Edit</a>
+  </div>
+</div>
+
+{% if let Some(flash) = flash %}
+<p class="flash{% if flash.is_error %} flash-error{% endif %}">{{ flash.text }}</p>
+{% endif %}
+
+<section class="panel">
+  <dl class="details">
+    <dt>URL</dt>
+    <dd class="url"><a href="{{ site.url }}" target="_blank" rel="noopener noreferrer">{{ site.url }}</a></dd>
+    <dt>Check interval</dt>
+    <dd>{{ site.interval_label() }}</dd>
+    <dt>Monitoring</dt>
+    <dd>{% if site.enabled %}Enabled{% else %}Disabled{% endif %}</dd>
+    <dt>Last checked</dt>
+    <dd>
+      {% if let Some(check) = latest %}
+      <time datetime="{{ check.checked_at }}">{{ check.checked_at_display() }}</time>
+      {% else %}<span class="muted">Never</span>{% endif %}
+    </dd>
+    <dt>Latest response</dt>
+    <dd>
+      {% if let Some(check) = latest %}
+        {% if let Some(code) = check.status_code %}HTTP {{ code }}{% else %}No response{% endif %}
+        {% if let Some(ms) = check.response_time_ms %} &middot; {{ ms }} ms{% endif %}
+        {% if let Some(err) = check.error_message %}<span class="check-error">{{ err }}</span>{% endif %}
+      {% else %}&mdash;{% endif %}
+    </dd>
+  </dl>
+</section>
+
+<section class="panel">
+  <h2>Recent checks</h2>
+  {% if recent.is_empty() %}
+  <p class="muted">
+    {% if site.enabled %}This website has not been checked yet. It is checked automatically once it is due.
+    {% else %}This website has not been checked. Enable monitoring to start checks.{% endif %}
+  </p>
+  {% else %}
+  <div class="table-wrap flat">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Checked</th>
+          <th>Result</th>
+          <th>HTTP</th>
+          <th>Response time</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for check in recent %}
+        <tr>
+          <td><time datetime="{{ check.checked_at }}">{{ check.checked_at_display() }}</time></td>
+          <td>
+            {% if check.is_available %}<span class="badge badge-up">Up</span>
+            {% else %}<span class="badge badge-down">Down</span>{% endif %}
+            {% if let Some(err) = check.error_message %}<span class="check-error">{{ err }}</span>{% endif %}
+          </td>
+          <td>{% if let Some(code) = check.status_code %}{{ code }}{% else %}&mdash;{% endif %}</td>
+          <td>{% if let Some(ms) = check.response_time_ms %}{{ ms }} ms{% else %}&mdash;{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

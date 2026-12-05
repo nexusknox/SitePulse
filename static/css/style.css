@@ -173,3 +173,8 @@ main { padding-top: 24px; padding-bottom: 40px; }
 .stat-note { margin: -6px 0 16px; font-size: 0.88rem; }
 .panel { margin-bottom: 16px; }
 .table-wrap.flat { border: 0; border-radius: 0; margin: 0 -16px -16px; }
+.breadcrumb { margin: 0 0 8px; font-size: 0.88rem; color: var(--muted); }
+.page-title .badge { margin-left: 8px; vertical-align: middle; }
+.details { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0; }
+.details dt { color: var(--muted); font-size: 0.9rem; }
+.details dd { margin: 0; overflow-wrap: anywhere; }

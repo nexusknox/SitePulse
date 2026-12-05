@@ -52,7 +52,7 @@
         {% for row in sites %}
         <tr>
           <td><span class="badge status-{{ row.status.css() }}">{{ row.status.label() }}</span></td>
-          <td>{{ row.site.name }}</td>
+          <td><a href="/websites/{{ row.site.id }}">{{ row.site.name }}</a></td>
           <td class="url"><a href="{{ row.site.url }}" target="_blank" rel="noopener noreferrer">{{ row.site.url }}</a></td>
           {% if let Some(check) = row.latest %}
           <td>{% if let Some(ms) = check.response_time_ms %}{{ ms }} ms{% else %}&mdash;{% endif %}</td>
@@ -89,7 +89,7 @@
         {% for check in recent %}
         <tr>
           <td><time datetime="{{ check.result.checked_at }}">{{ check.result.checked_at_display() }}</time></td>
-          <td>{{ check.website_name }}</td>
+          <td><a href="/websites/{{ check.result.website_id }}">{{ check.website_name }}</a></td>
           <td>
             {% if check.result.is_available %}<span class="badge badge-up">Up</span>
             {% else %}<span class="badge badge-down">Down</span>{% endif %}

@@ -22,7 +22,7 @@ pub fn router(state: AppState, static_dir: &Path) -> Router {
         .route("/", get(dashboard::index))
         .route("/websites", get(websites::list).post(websites::create))
         .route("/websites/new", get(websites::new_form))
-        .route("/websites/{id}", post(websites::update))
+        .route("/websites/{id}", get(websites::show).post(websites::update))
         .route("/websites/{id}/edit", get(websites::edit_form))
         .route("/websites/{id}/toggle", post(websites::toggle))
         .route("/websites/{id}/check", post(websites::check_now))

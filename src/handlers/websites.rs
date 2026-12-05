@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use crate::AppState;
 use crate::error::AppError;
 use crate::models::monitoring_result::MonitoringResult;
+use crate::models::status::SiteStatus;
 use crate::models::website::Website;
 use crate::models::website_form::{FormErrors, MAX_INTERVAL_SECS, MIN_INTERVAL_SECS, WebsiteForm};
 use crate::services::monitor;
@@ -42,6 +43,20 @@ impl Flash {
             is_error: false,
         }
     }
+}
+
+/// How many recent checks the website detail page lists.
+const DETAIL_RECENT_CHECKS: i64 = 20;
+
+#[derive(Template)]
+#[template(path = "website.html")]
+struct WebsiteTemplate {
+    title: String,
+    site: Website,
+    status: SiteStatus,
+    latest: Option<MonitoringResult>,
+    recent: Vec<MonitoringResult>,
+    flash: Option<Flash>,
 }
 
 #[derive(Template)]
@@ -145,25 +160,88 @@ pub async fn list(
     Ok(Html(page.render()?))
 }
 
+/// Query string for the detail page: `msg` as on the list page, and
+/// `checked` (any value) after a "Check now" started from this page.
+#[derive(Deserialize)]
+pub struct DetailQuery {
+    msg: Option<String>,
+    checked: Option<String>,
+}
+
+/// Details for one website: settings, current status and recent checks.
+pub async fn show(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<DetailQuery>,
+) -> Result<Html<String>, AppError> {
+    let id = parse_id(&id)?;
+    let site = Website::find(&state.pool, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let recent =
+        MonitoringResult::recent_for_website(&state.pool, id, DETAIL_RECENT_CHECKS).await?;
+    let latest = recent.first().cloned();
+
+    let mut flash = flash_message(query.msg.as_deref()).map(Flash::info);
+    if query.checked.is_some()
+        && let Some(result) = &latest
+    {
+        flash = Some(check_summary(&site, result));
+    }
+
+    let page = WebsiteTemplate {
+        title: site.name.clone(),
+        status: SiteStatus::of(&site, latest.as_ref()),
+        site,
+        latest,
+        recent,
+        flash,
+    };
+    Ok(Html(page.render()?))
+}
+
+/// Where "Check now" was pressed, so the redirect returns there.
+#[derive(Deserialize)]
+pub struct CheckQuery {
+    from: Option<String>,
+}
+
 /// Runs a check immediately and stores the result. Disabled websites are
 /// not checked, and a website the scheduler is already checking is not
 /// checked twice at the same time.
 pub async fn check_now(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    Query(query): Query<CheckQuery>,
 ) -> Result<Response, AppError> {
     let id = parse_id(&id)?;
     let site = Website::find(&state.pool, id)
         .await?
         .ok_or(AppError::NotFound)?;
+    // Only the known value is honoured, so the redirect target is always
+    // one of our own pages (no open redirect).
+    let from_detail = query.from.as_deref() == Some("detail");
+    let back = |msg: &str| {
+        let target = if from_detail {
+            format!("/websites/{id}?msg={msg}")
+        } else {
+            format!("/websites?msg={msg}")
+        };
+        Redirect::to(&target).into_response()
+    };
     if !site.enabled {
-        return Ok(Redirect::to("/websites?msg=check_disabled").into_response());
+        return Ok(back("check_disabled"));
     }
     let Some(_guard) = state.in_flight.try_claim(id) else {
-        return Ok(Redirect::to("/websites?msg=check_running").into_response());
+        return Ok(back("check_running"));
     };
     monitor::check_website(&state.pool, &state.http, &site).await?;
-    Ok(Redirect::to(&format!("/websites?checked={id}")).into_response())
+    let target = if from_detail {
+        format!("/websites/{id}?checked=1")
+    } else {
+        format!("/websites?checked={id}")
+    };
+    Ok(Redirect::to(&target).into_response())
 }
 
 pub async fn new_form() -> Result<Response, AppError> {
