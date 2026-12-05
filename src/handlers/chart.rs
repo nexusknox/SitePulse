@@ -144,7 +144,10 @@ impl ResponseChart {
         let checks: i64 = buckets.iter().map(|b| b.total).sum();
         let failed: i64 = buckets.iter().map(|b| b.failed).sum();
         let summary = if points.is_empty() {
-            format!("No successful checks in the {}.", range.label().to_lowercase())
+            format!(
+                "No successful checks in the {}.",
+                range.label().to_lowercase()
+            )
         } else {
             format!(
                 "Response time chart for the {}: {} checks, {} failed, slowest period averaged {} ms.",
@@ -323,7 +326,11 @@ mod tests {
         let x_labels: Vec<&str> = chart.x_ticks.iter().map(|t| t.label.as_str()).collect();
         assert_eq!(x_labels, ["10:00", "16:00", "22:00", "04:00", "10:00"]);
         assert!(chart.has_points());
-        assert!(chart.summary.contains("7 checks, 2 failed"), "{}", chart.summary);
+        assert!(
+            chart.summary.contains("7 checks, 2 failed"),
+            "{}",
+            chart.summary
+        );
     }
 
     #[test]

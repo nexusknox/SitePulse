@@ -391,7 +391,9 @@ mod tests {
         // Another website, never counted for `a`.
         add_result(&pool, b, 5, false, None).await;
 
-        let day = Window::ending_now(&pool, TimeRange::Last24Hours).await.unwrap();
+        let day = Window::ending_now(&pool, TimeRange::Last24Hours)
+            .await
+            .unwrap();
         let stats = RangeStats::for_website(&pool, a, &day).await.unwrap();
         assert_eq!((stats.total, stats.successful, stats.failed), (4, 3, 1));
         assert_eq!(stats.uptime_display(), "75.00%");
@@ -399,7 +401,9 @@ mod tests {
         assert_eq!(stats.avg_response_ms, Some(200.0));
         assert_eq!(stats.avg_response_display(), "200 ms");
 
-        let week = Window::ending_now(&pool, TimeRange::Last7Days).await.unwrap();
+        let week = Window::ending_now(&pool, TimeRange::Last7Days)
+            .await
+            .unwrap();
         let stats = RangeStats::for_website(&pool, a, &week).await.unwrap();
         assert_eq!((stats.total, stats.successful, stats.failed), (5, 3, 2));
         assert_eq!(stats.uptime_display(), "60.00%");
@@ -414,7 +418,9 @@ mod tests {
         let a = add_site(&pool, "a").await;
         add_result(&pool, a, 3 * 24 * 60, true, Some(50)).await;
 
-        let day = Window::ending_now(&pool, TimeRange::Last24Hours).await.unwrap();
+        let day = Window::ending_now(&pool, TimeRange::Last24Hours)
+            .await
+            .unwrap();
         let stats = RangeStats::for_website(&pool, a, &day).await.unwrap();
         assert_eq!(stats.total, 0);
         assert_eq!(stats.failed, 0);
@@ -436,7 +442,9 @@ mod tests {
         add_result(&pool, a, 3, false, None).await;
         add_result(&pool, a, 23 * 60 + 55, true, Some(40)).await;
 
-        let day = Window::ending_now(&pool, TimeRange::Last24Hours).await.unwrap();
+        let day = Window::ending_now(&pool, TimeRange::Last24Hours)
+            .await
+            .unwrap();
         let buckets = Bucket::for_website(&pool, a, &day, TimeRange::Last24Hours)
             .await
             .unwrap();
@@ -461,7 +469,9 @@ mod tests {
         }
         add_result(&pool, a, 2 * 24 * 60, true, Some(999)).await;
 
-        let day = Window::ending_now(&pool, TimeRange::Last24Hours).await.unwrap();
+        let day = Window::ending_now(&pool, TimeRange::Last24Hours)
+            .await
+            .unwrap();
         let first = MonitoringResult::page_in_window(&pool, a, &day, 2, 0)
             .await
             .unwrap();

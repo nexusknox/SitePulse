@@ -219,16 +219,21 @@ pub async fn show(
     let id = parse_id(&id)?;
     let range = match query.range.as_deref() {
         None | Some("") => TimeRange::Last24Hours,
-        Some(value) => TimeRange::parse(value)
-            .ok_or(AppError::BadRequest("Unknown time range. Choose 24h, 7d or 30d."))?,
+        Some(value) => TimeRange::parse(value).ok_or(AppError::BadRequest(
+            "Unknown time range. Choose 24h, 7d or 30d.",
+        ))?,
     };
     let page = match query.page.as_deref() {
         None | Some("") => 1,
-        Some(value) => value
-            .parse::<i64>()
-            .ok()
-            .filter(|page| *page >= 1)
-            .ok_or(AppError::BadRequest("Page must be a whole number from 1 upwards."))?,
+        Some(value) => {
+            value
+                .parse::<i64>()
+                .ok()
+                .filter(|page| *page >= 1)
+                .ok_or(AppError::BadRequest(
+                    "Page must be a whole number from 1 upwards.",
+                ))?
+        }
     };
     let site = Website::find(&state.pool, id)
         .await?
