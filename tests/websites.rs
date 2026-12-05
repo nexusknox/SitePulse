@@ -9,6 +9,7 @@ use axum::http::{Request, StatusCode, header};
 use sitepulse::models::monitoring_result::MonitoringResult;
 use sitepulse::models::website::{Website, WebsiteInput};
 use sitepulse::services::monitor;
+use sitepulse::services::scheduler::InFlight;
 use sitepulse::{AppState, db, handlers};
 use sqlx::SqlitePool;
 use tower::ServiceExt;
@@ -16,6 +17,7 @@ use tower::ServiceExt;
 struct TestApp {
     router: Router,
     pool: SqlitePool,
+    in_flight: InFlight,
     dir: PathBuf,
 }
 
@@ -29,9 +31,16 @@ impl TestApp {
         let state = AppState {
             pool: pool.clone(),
             http,
+            in_flight: InFlight::new(),
         };
+        let in_flight = state.in_flight.clone();
         let router = handlers::router(state, &static_dir);
-        Self { router, pool, dir }
+        Self {
+            router,
+            pool,
+            in_flight,
+            dir,
+        }
     }
 
     /// Sends a request and returns (status, Location header, body).
@@ -372,6 +381,34 @@ async fn disabled_website_is_not_checked() {
             .unwrap()
             .is_none()
     );
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn check_now_skips_website_already_being_checked() {
+    let app = TestApp::new("check-running").await;
+    let addr = spawn_target().await;
+    let id = add_site(&app.pool, "Busy", format!("http://{addr}/ok"), true).await;
+
+    // Simulate the scheduler holding this website's check.
+    let guard = app.in_flight.try_claim(id).unwrap();
+    let (status, location, _) = app.post_form(&format!("/websites/{id}/check"), "").await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(location.as_deref(), Some("/websites?msg=check_running"));
+    assert!(
+        MonitoringResult::latest_for_website(&app.pool, id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let (_, _, body) = app.get("/websites?msg=check_running").await;
+    assert!(body.contains("already running"));
+
+    // Once released, "Check now" works and releases the website again.
+    drop(guard);
+    let (_, location, _) = app.post_form(&format!("/websites/{id}/check"), "").await;
+    assert_eq!(location, Some(format!("/websites?checked={id}")));
+    assert!(!app.in_flight.contains(id));
     app.cleanup().await;
 }
 

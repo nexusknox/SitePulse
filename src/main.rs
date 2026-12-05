@@ -1,5 +1,8 @@
-use sitepulse::{AppState, config::Config, db, handlers, services::monitor};
+use sitepulse::services::monitor;
+use sitepulse::services::scheduler::{InFlight, Scheduler};
+use sitepulse::{AppState, config::Config, db, handlers};
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -18,20 +21,56 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let http = monitor::build_client(config.request_timeout)?;
     tracing::info!(timeout = ?config.request_timeout, "HTTP client ready");
 
+    let in_flight = InFlight::new();
     let state = AppState {
         pool: pool.clone(),
-        http,
+        http: http.clone(),
+        in_flight: in_flight.clone(),
     };
     let app = handlers::router(state, &config.static_dir);
 
     let listener = TcpListener::bind(config.bind_addr).await?;
     tracing::info!("listening on http://{}", listener.local_addr()?);
 
+    // A `watch` channel broadcasts one value to many receivers. It carries
+    // `true` once Ctrl+C/SIGTERM arrives, telling both the web server and
+    // the scheduler to stop.
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        let _ = shutdown_tx.send(true);
+    });
+
+    let scheduler = Scheduler::new(
+        pool.clone(),
+        http,
+        in_flight,
+        config.max_concurrent_checks,
+        config.request_timeout,
+    );
+    let scheduler_task = tokio::spawn(scheduler.run(shutdown_rx.clone()));
+
     // `with_graceful_shutdown` stops accepting new connections once the
     // signal future completes, then waits for in-flight requests to finish.
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    let mut server_shutdown = shutdown_rx;
+    let served = axum::serve(listener, app)
+        .with_graceful_shutdown(async move {
+            let _ = server_shutdown.wait_for(|&stop| stop).await;
+        })
+        .await;
+
+    // Let running checks finish (or time out) before closing the database.
+    // If the server failed, `send` above never happened, so the scheduler
+    // is stopped by aborting it instead.
+    if served.is_err() {
+        scheduler_task.abort();
+    }
+    if let Err(err) = scheduler_task.await
+        && err.is_panic()
+    {
+        tracing::error!(%err, "scheduler panicked");
+    }
+    served?;
 
     pool.close().await;
     tracing::info!("shutdown complete");

@@ -9,6 +9,8 @@ pub mod services;
 
 use sqlx::SqlitePool;
 
+use crate::services::scheduler::InFlight;
+
 /// Shared state handed to every request handler.
 ///
 /// Axum clones the state for each request, so it must be cheap to clone.
@@ -20,4 +22,7 @@ pub struct AppState {
     pub pool: SqlitePool,
     /// HTTP client used for website checks.
     pub http: reqwest::Client,
+    /// Websites currently being checked, shared with the scheduler so a
+    /// manual "Check now" never overlaps a scheduled check.
+    pub in_flight: InFlight,
 }

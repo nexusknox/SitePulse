@@ -74,6 +74,7 @@ fn flash_message(code: Option<&str>) -> Option<&'static str> {
         "deleted" => Some("Website deleted."),
         "enabled" => Some("Monitoring enabled."),
         "disabled" => Some("Monitoring disabled."),
+        "check_running" => Some("A check for this website is already running."),
         "check_disabled" => {
             Some("Monitoring is disabled for this website. Enable it to run checks.")
         }
@@ -145,7 +146,8 @@ pub async fn list(
 }
 
 /// Runs a check immediately and stores the result. Disabled websites are
-/// not checked.
+/// not checked, and a website the scheduler is already checking is not
+/// checked twice at the same time.
 pub async fn check_now(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -157,6 +159,9 @@ pub async fn check_now(
     if !site.enabled {
         return Ok(Redirect::to("/websites?msg=check_disabled").into_response());
     }
+    let Some(_guard) = state.in_flight.try_claim(id) else {
+        return Ok(Redirect::to("/websites?msg=check_running").into_response());
+    };
     monitor::check_website(&state.pool, &state.http, &site).await?;
     Ok(Redirect::to(&format!("/websites?checked={id}")).into_response())
 }
