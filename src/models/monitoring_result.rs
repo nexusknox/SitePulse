@@ -16,6 +16,35 @@ pub struct MonitoringResult {
     pub error_message: Option<String>,
 }
 
+/// A result together with the name of the website it belongs to, for the
+/// dashboard's "recent checks" list.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct RecentCheck {
+    pub website_name: String,
+    /// `flatten` reads the remaining columns into a `MonitoringResult`.
+    #[sqlx(flatten)]
+    pub result: MonitoringResult,
+}
+
+impl RecentCheck {
+    /// The newest results across all websites, newest first, at most `limit`.
+    /// Uses the `checked_at DESC` index, so it reads only `limit` rows.
+    pub async fn latest(pool: &SqlitePool, limit: i64) -> Result<Vec<RecentCheck>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT w.name AS website_name,
+                    r.id, r.website_id, r.checked_at, r.status_code, r.response_time_ms,
+                    r.is_available, r.error_message
+             FROM monitoring_results r
+             JOIN websites w ON w.id = r.website_id
+             ORDER BY r.checked_at DESC, r.id DESC
+             LIMIT ?",
+        )
+        .bind(limit)
+        .fetch_all(pool)
+        .await
+    }
+}
+
 /// A check outcome to be stored. The database assigns `id` and `checked_at`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewMonitoringResult {
@@ -90,6 +119,26 @@ impl MonitoringResult {
                  LIMIT 1
              )",
         )
+        .fetch_all(pool)
+        .await
+    }
+
+    /// The newest results for one website, newest first, at most `limit`.
+    pub async fn recent_for_website(
+        pool: &SqlitePool,
+        website_id: i64,
+        limit: i64,
+    ) -> Result<Vec<MonitoringResult>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT id, website_id, checked_at, status_code, response_time_ms,
+                    is_available, error_message
+             FROM monitoring_results
+             WHERE website_id = ?
+             ORDER BY checked_at DESC, id DESC
+             LIMIT ?",
+        )
+        .bind(website_id)
+        .bind(limit)
         .fetch_all(pool)
         .await
     }
@@ -191,6 +240,36 @@ mod tests {
             .map(|r| (r.website_id, r.response_time_ms))
             .collect();
         assert_eq!(summary, [(a, Some(200)), (b, Some(300))]);
+
+        pool.close().await;
+        let _ = tokio::fs::remove_dir_all(dir).await;
+    }
+
+    #[tokio::test]
+    async fn recent_queries_are_newest_first_and_limited() {
+        let (pool, dir) = test_pool("recent").await;
+        let a = add_site(&pool, "alpha").await;
+        let b = add_site(&pool, "beta").await;
+        for ms in [1, 2, 3] {
+            MonitoringResult::insert(&pool, &up(a, ms)).await.unwrap();
+        }
+        MonitoringResult::insert(&pool, &up(b, 4)).await.unwrap();
+
+        let recent = RecentCheck::latest(&pool, 3).await.unwrap();
+        let summary: Vec<(&str, Option<i64>)> = recent
+            .iter()
+            .map(|c| (c.website_name.as_str(), c.result.response_time_ms))
+            .collect();
+        assert_eq!(
+            summary,
+            [("beta", Some(4)), ("alpha", Some(3)), ("alpha", Some(2))]
+        );
+
+        let history = MonitoringResult::recent_for_website(&pool, a, 2)
+            .await
+            .unwrap();
+        let times: Vec<Option<i64>> = history.iter().map(|r| r.response_time_ms).collect();
+        assert_eq!(times, [Some(3), Some(2)]);
 
         pool.close().await;
         let _ = tokio::fs::remove_dir_all(dir).await;
