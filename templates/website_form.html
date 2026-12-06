@@ -8,23 +8,24 @@
 <form class="form" method="post" action="{{ action }}" novalidate>
   <div class="field">
     <label for="name">Name</label>
-    <input id="name" name="name" type="text" maxlength="100" required value="{{ form.name }}">
-    {% if let Some(err) = errors.name %}<p class="field-error">{{ err }}</p>{% endif %}
+    <input id="name" name="name" type="text" maxlength="100" required autocomplete="off" value="{{ form.name }}"{% if errors.name.is_some() %} aria-invalid="true" aria-describedby="name-error"{% endif %}>
+    {% if let Some(err) = errors.name %}<p class="field-error" id="name-error">{{ err }}</p>{% endif %}
   </div>
 
   <div class="field">
     <label for="url">URL</label>
-    <input id="url" name="url" type="url" required placeholder="https://example.com" value="{{ form.url }}">
-    {% if let Some(err) = errors.url %}<p class="field-error">{{ err }}</p>{% endif %}
+    <input id="url" name="url" type="url" required inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://example.com" value="{{ form.url }}"{% if errors.url.is_some() %} aria-invalid="true" aria-describedby="url-error"{% endif %}>
+    {% if let Some(err) = errors.url %}<p class="field-error" id="url-error">{{ err }}</p>{% endif %}
   </div>
 
   <div class="field">
     <label for="monitoring_interval">Check every (seconds)</label>
     <input id="monitoring_interval" name="monitoring_interval" type="number"
            min="{{ min_interval }}" max="{{ max_interval }}" step="1" required
-           value="{{ form.monitoring_interval }}">
-    <p class="hint">Between {{ min_interval }} seconds and {{ max_interval }} seconds (1 day).</p>
-    {% if let Some(err) = errors.monitoring_interval %}<p class="field-error">{{ err }}</p>{% endif %}
+           inputmode="numeric" value="{{ form.monitoring_interval }}"
+           aria-describedby="interval-hint{% if errors.monitoring_interval.is_some() %} interval-error{% endif %}"{% if errors.monitoring_interval.is_some() %} aria-invalid="true"{% endif %}>
+    <p class="hint" id="interval-hint">Between {{ min_interval }} seconds and {{ max_interval }} seconds (1 day).</p>
+    {% if let Some(err) = errors.monitoring_interval %}<p class="field-error" id="interval-error">{{ err }}</p>{% endif %}
   </div>
 
   <div class="field field-check">
