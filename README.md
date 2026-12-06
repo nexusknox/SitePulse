@@ -9,8 +9,9 @@ It is built with Axum, SQLx (SQLite) and Askama templates and runs as a
 single binary with a local database file.
 
 > **Status:** in development. Website management, automatic monitoring, the
-> dashboard, and per-website history with uptime statistics and response
-> time charts work today. Login and other security hardening are planned. Until then, run SitePulse only on
+> dashboard, per-website history with uptime statistics and response time
+> charts, and a layout that works on desktop and mobile are in place. Login
+> and other security hardening are planned. Until then, run SitePulse only on
 > your own machine or a trusted network: anyone who can reach it can manage
 > the monitored websites.
 
@@ -31,6 +32,14 @@ single binary with a local database file.
   hours, 7 days or 30 days: uptime percentage, successful and failed checks,
   average response time, a response time chart and the full list of checks
   (50 per page). The page also has a *Check now* button.
+- **Works on any screen** — on desktop a sidebar holds the navigation; on
+  phones it becomes a tab bar under the header, tables turn into compact
+  cards, and charts scroll sideways so their labels stay readable. Plain CSS
+  and server-rendered HTML, no front-end framework and no animations.
+- **Accessible** — every status is shown as text as well as colour, keyboard
+  focus is always visible, a *Skip to content* link is provided, form errors
+  are announced with their field, and chart data is also available as a text
+  list (useful on touch screens, where hover is not available).
 
 A website counts as **up** when it answers with a status code from 200 to
 399. Redirects are followed (up to 5).
@@ -69,7 +78,8 @@ finish briefly, and closes the database.
    Choose *Last 24 hours*, *Last 7 days* or *Last 30 days* to change the
    range of the statistics, chart and check list. Hover a point on the chart
    to see the average response time for that period; red marks under the
-   chart show periods with failed checks.
+   chart show periods with failed checks. On a phone or tablet, open *Show
+   chart data* under the chart to read the same figures as a list.
 5. **Pause monitoring:** use *Disable* on the Websites page. Disabled sites
    keep their history but are no longer checked.
 
@@ -155,6 +165,7 @@ src/
   services/   HTTP checks (monitor.rs) and the background scheduler
   handlers/   routes, request handlers and the SVG response time chart
 templates/    Askama HTML templates
-static/       CSS and JavaScript
+static/       one responsive stylesheet and two small scripts (auto-refresh,
+              delete confirmation); every page also works without JavaScript
 tests/        integration tests
 ```
