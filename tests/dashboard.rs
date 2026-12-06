@@ -281,3 +281,123 @@ async fn check_from_detail_page_returns_there() {
     assert_eq!(location.as_deref(), Some("/websites?msg=check_running"));
     app.cleanup().await;
 }
+
+/// Returns the `<a href="...">` opening tag for a sidebar link.
+fn nav_link<'a>(body: &'a str, href: &str) -> &'a str {
+    let nav_start = body
+        .find(r#"<nav class="sidebar""#)
+        .expect("sidebar missing");
+    let nav = &body[nav_start..nav_start + body[nav_start..].find("</nav>").unwrap()];
+    let marker = format!(r#"<a href="{href}""#);
+    let start = nav
+        .find(&marker)
+        .unwrap_or_else(|| panic!("{href} link missing"));
+    &nav[start..start + nav[start..].find('>').unwrap()]
+}
+
+#[tokio::test]
+async fn sidebar_marks_the_current_section() {
+    let app = TestApp::new("nav").await;
+    let id = add_site(&app.pool, "Example", "https://example.com/", true).await;
+
+    // (page, the one sidebar link that should be current)
+    let cases = [
+        ("/".to_owned(), "/"),
+        ("/websites".to_owned(), "/websites"),
+        ("/websites/new".to_owned(), "/websites/new"),
+        (format!("/websites/{id}"), "/websites"),
+        (format!("/websites/{id}/edit"), "/websites"),
+    ];
+    for (page, current) in &cases {
+        let (status, body) = app.get(page).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert!(body.contains(r#"<header class="site-header">"#), "{page}");
+        assert!(
+            body.contains(r##"<a class="skip-link" href="#main">"##),
+            "{page}"
+        );
+        for href in ["/", "/websites", "/websites/new"] {
+            let is_current = nav_link(&body, href).contains(r#"aria-current="page""#);
+            assert_eq!(is_current, href == *current, "{page}: link {href}");
+        }
+    }
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn table_cells_carry_labels_for_the_card_layout() {
+    let app = TestApp::new("cards").await;
+    let up = add_site(&app.pool, "Up site", "https://up.example/", true).await;
+    let down = add_site(&app.pool, "Down site", "https://down.example/", true).await;
+    record(&app.pool, up, true, 120).await;
+    record(&app.pool, down, false, 900).await;
+
+    for page in [
+        "/".to_owned(),
+        "/websites".to_owned(),
+        format!("/websites/{down}"),
+    ] {
+        let (_, body) = app.get(&page).await;
+        assert!(
+            body.contains(r#"<table class="table responsive" role="table">"#),
+            "{page}"
+        );
+        let cells = body.matches("<td ").count();
+        let labelled = body.matches("data-label=").count();
+        let action_cells = body.matches(r#"<td role="cell" class="actions">"#).count();
+        assert!(cells > 0, "{page}");
+        // Every cell has a label except the row actions on the Websites page.
+        assert_eq!(cells, labelled + action_cells, "{page}");
+    }
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn chart_data_is_listed_as_text() {
+    let app = TestApp::new("chart-data").await;
+    let id = add_site(&app.pool, "Charted", "https://charted.example/", true).await;
+    record(&app.pool, id, true, 150).await;
+    record(&app.pool, id, false, 900).await;
+
+    let (_, body) = app.get(&format!("/websites/{id}")).await;
+    assert!(body.contains(r#"<div class="chart-scroll">"#));
+    assert!(body.contains("<summary>Show chart data</summary>"));
+    let data = &body[body.find(r#"<details class="chart-data">"#).unwrap()..];
+    let data = &data[..data.find("</details>").unwrap()];
+    assert!(data.contains("Average response time per"));
+    assert!(data.contains("Periods with failed checks"));
+    assert!(data.contains(r#"<li class="fail">"#));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn form_errors_are_linked_to_their_fields() {
+    let app = TestApp::new("form-a11y").await;
+    let request = Request::post("/websites")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("name=&url=ftp%3A%2F%2Fx&monitoring_interval=5"))
+        .unwrap();
+    let (status, _, body) = app.send(request).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    for (field, error_id) in [("name", "name-error"), ("url", "url-error")] {
+        let start = body.find(&format!(r#"<input id="{field}""#)).unwrap();
+        let tag = &body[start..start + body[start..].find('>').unwrap()];
+        assert!(tag.contains(r#"aria-invalid="true""#), "{field}: {tag}");
+        assert!(
+            tag.contains(&format!(r#"aria-describedby="{error_id}""#)),
+            "{field}: {tag}"
+        );
+        assert!(body.contains(&format!(r#"id="{error_id}""#)), "{field}");
+    }
+    let start = body.find(r#"<input id="monitoring_interval""#).unwrap();
+    let tag = &body[start..start + body[start..].find('>').unwrap()];
+    assert!(
+        tag.contains(r#"aria-describedby="interval-hint interval-error""#),
+        "{tag}"
+    );
+
+    app.cleanup().await;
+}
