@@ -400,7 +400,8 @@ main:focus { outline: none; }
 
 .chart-data { margin-top: var(--space-3); font-size: 0.9rem; }
 .chart-data summary { cursor: pointer; color: var(--accent); }
-.chart-data ul { margin: var(--space-2) 0 0; padding-left: 1.2em; max-height: 280px; overflow-y: auto; }
+.chart-data-head { margin: var(--space-3) 0 0; font-weight: 600; color: var(--text); }
+.chart-data ul { margin: var(--space-1) 0 0; padding-left: 1.2em; max-height: 280px; overflow-y: auto; }
 .chart-data li { margin-bottom: 2px; font-variant-numeric: tabular-nums; }
 .chart-data .fail { color: var(--danger); }
 

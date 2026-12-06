@@ -22,7 +22,19 @@
       .then(function (html) {
         var doc = new DOMParser().parseFromString(html, "text/html");
         var fresh = doc.querySelector("[data-refresh]");
-        if (fresh) root.innerHTML = fresh.innerHTML;
+        if (fresh) {
+          // Keep expanded <details> sections (chart data, method note)
+          // open across refreshes; matched by position in the section.
+          var open = [];
+          root.querySelectorAll("details").forEach(function (el, i) {
+            if (el.open) open.push(i);
+          });
+          root.innerHTML = fresh.innerHTML;
+          var details = root.querySelectorAll("details");
+          open.forEach(function (i) {
+            if (details[i]) details[i].open = true;
+          });
+        }
         if (status) status.textContent = "Updated " + new Date().toLocaleTimeString();
       })
       .catch(function () {
