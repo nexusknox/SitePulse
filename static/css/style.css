@@ -388,6 +388,7 @@ main:focus { outline: none; }
 
 .chart { margin: 0; }
 .chart-scroll { overflow-x: auto; }
+.scroll-hint { display: none; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 .chart .grid { stroke: var(--border); stroke-width: 1; }
 .chart .axis-label { fill: var(--muted); font-size: 12px; }
@@ -476,38 +477,43 @@ main:focus { outline: none; }
   }
   .table.responsive tbody tr:last-child { border-bottom: 0; }
   .table.responsive tbody tr:hover { background: none; }
+  /* The label sits in the left gutter so a cell can hold several pieces
+   * (a badge plus an error message) without breaking the layout. */
   .table.responsive td {
-    display: grid;
-    grid-template-columns: 7.5em minmax(0, 1fr);
-    gap: var(--space-2);
-    padding: 3px 0;
+    position: relative;
+    padding: 3px 0 3px 7.5em;
     border: 0;
+    min-height: 1.6em;
   }
   .table.responsive td::before {
     content: attr(data-label);
+    position: absolute;
+    left: 0;
+    top: 4px;
+    width: 7em;
     color: var(--muted);
     font-size: 0.82rem;
-    padding-top: 1px;
   }
   .table.responsive td.card-title {
-    display: block;
+    padding-left: 0;
     order: -1; /* the name heads the card even when it is not the first column */
     margin-bottom: var(--space-1);
     font-size: 1rem;
     font-weight: 600;
   }
   .table.responsive td.card-title::before { content: none; }
-  .table.responsive td.actions { display: flex; padding-top: var(--space-2); }
+  .table.responsive td.actions { display: flex; padding-left: 0; padding-top: var(--space-2); }
   .table.responsive td.actions::before { content: none; }
   .table.responsive .url, .table.responsive .last-check { max-width: none; min-width: 0; }
   .table-wrap:has(.table.responsive) { overflow-x: visible; }
 
   /* Charts keep readable labels: below this width the chart scrolls
    * sideways instead of shrinking its text. */
-  .chart-scroll svg { min-width: 520px; }
+  .chart-scroll svg { min-width: 640px; }
+  .scroll-hint { display: inline; }
 }
 
-@media (max-width: 380px) {
+@media (max-width: 330px) {
   .stats { grid-template-columns: minmax(0, 1fr); }
 }
 

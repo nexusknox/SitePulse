@@ -124,6 +124,7 @@
       Average response time of successful checks per {{ chart.bucket_label }} (UTC).
       <span class="legend-fail" aria-hidden="true"></span> Red marks show periods with failed checks.
       Hover a point for details, or open the data below.
+      <span class="scroll-hint">Swipe the chart sideways to see the whole range.</span>
       {% if !chart.has_points() %}<br>Every check in this range failed, so there are no response times to plot.{% endif %}
     </figcaption>
     <details class="chart-data">
