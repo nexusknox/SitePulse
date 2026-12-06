@@ -3,6 +3,8 @@
 use serde::Deserialize;
 use url::Url;
 
+use crate::services::monitor;
+
 use super::website::{Website, WebsiteInput};
 
 pub const MAX_NAME_CHARS: usize = 100;
@@ -65,7 +67,12 @@ impl WebsiteForm {
     }
 
     /// Validates every field, returning cleaned input or all errors at once.
-    pub fn validate(&self) -> Result<WebsiteInput, FormErrors> {
+    ///
+    /// With `allow_private_targets == false`, URLs that point at `localhost`
+    /// or a private IP address are rejected here so the user gets a clear
+    /// message. Host names are checked again, after DNS resolution, every
+    /// time the website is checked.
+    pub fn validate(&self, allow_private_targets: bool) -> Result<WebsiteInput, FormErrors> {
         let mut errors = FormErrors::default();
 
         let name = self.name.trim();
@@ -75,7 +82,9 @@ impl WebsiteForm {
             errors.name = Some("Name must be at most 100 characters.");
         }
 
-        let url = validate_url(&self.url).map_err(|msg| errors.url = Some(msg));
+        let url = validate_url(&self.url)
+            .and_then(|url| check_target(url, allow_private_targets))
+            .map_err(|msg| errors.url = Some(msg));
         let interval = validate_interval(&self.monitoring_interval)
             .map_err(|msg| errors.monitoring_interval = Some(msg));
 
@@ -91,11 +100,17 @@ impl WebsiteForm {
     }
 }
 
+/// Rejects URLs whose host is `localhost` or a restricted IP address.
+fn check_target(url: String, allow_private_targets: bool) -> Result<String, &'static str> {
+    let parsed = Url::parse(&url).map_err(|_| "Enter a full URL, such as https://example.com.")?;
+    monitor::precheck_url(&parsed, allow_private_targets).map_err(|_| {
+        "This address is on a private or local network, which SitePulse is not allowed to monitor."
+    })?;
+    Ok(url)
+}
+
 /// Checks that `raw` is an absolute http(s) URL and returns it normalized
 /// (lowercase scheme and host, fragment removed).
-///
-/// Blocking private and internal addresses is intentionally left to the
-/// security phase, where it must be enforced on resolved IPs at check time.
 pub fn validate_url(raw: &str) -> Result<String, &'static str> {
     let raw = raw.trim();
     if raw.is_empty() {
@@ -193,7 +208,7 @@ mod tests {
     #[test]
     fn valid_form_produces_input() {
         let input = form("  My Site ", "https://example.com", " 60 ", false)
-            .validate()
+            .validate(false)
             .unwrap();
         assert_eq!(
             input,
@@ -208,7 +223,9 @@ mod tests {
 
     #[test]
     fn reports_every_invalid_field() {
-        let errors = form("", "not a url", "5", true).validate().unwrap_err();
+        let errors = form("", "not a url", "5", true)
+            .validate(false)
+            .unwrap_err();
         assert!(errors.name.is_some());
         assert!(errors.url.is_some());
         assert!(errors.monitoring_interval.is_some());
@@ -226,12 +243,45 @@ mod tests {
     #[test]
     fn name_length_limit_counts_characters() {
         let ok = "é".repeat(MAX_NAME_CHARS);
-        assert!(form(&ok, "https://a.test", "60", true).validate().is_ok());
+        assert!(
+            form(&ok, "https://a.test", "60", true)
+                .validate(false)
+                .is_ok()
+        );
         let too_long = "é".repeat(MAX_NAME_CHARS + 1);
         let errors = form(&too_long, "https://a.test", "60", true)
-            .validate()
+            .validate(false)
             .unwrap_err();
         assert!(errors.name.is_some());
+    }
+
+    #[test]
+    fn private_addresses_rejected_unless_allowed() {
+        for url in [
+            "http://localhost:8080/",
+            "http://127.0.0.1/",
+            "http://10.0.0.5/admin",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[::1]/",
+            "http://[::ffff:192.168.0.1]/",
+        ] {
+            let errors = form("Internal", url, "60", true)
+                .validate(false)
+                .unwrap_err();
+            assert!(
+                errors.url.unwrap().contains("private or local network"),
+                "{url}"
+            );
+            assert!(
+                form("Internal", url, "60", true).validate(true).is_ok(),
+                "{url}"
+            );
+        }
+        assert!(
+            form("Public", "http://93.184.215.14/", "60", true)
+                .validate(false)
+                .is_ok()
+        );
     }
 
     #[test]

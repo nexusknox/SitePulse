@@ -339,7 +339,7 @@ pub async fn create(
     State(state): State<AppState>,
     Form(form): Form<WebsiteForm>,
 ) -> Result<Response, AppError> {
-    match form.validate() {
+    match form.validate(state.http.allows_private_targets()) {
         Ok(input) => {
             Website::create(&state.pool, &input).await?;
             Ok(Redirect::to("/websites?msg=created").into_response())
@@ -372,7 +372,7 @@ pub async fn update(
     Form(form): Form<WebsiteForm>,
 ) -> Result<Response, AppError> {
     let id = parse_id(&id)?;
-    match form.validate() {
+    match form.validate(state.http.allows_private_targets()) {
         Ok(input) => {
             if !Website::update(&state.pool, id, &input).await? {
                 return Err(AppError::NotFound);
