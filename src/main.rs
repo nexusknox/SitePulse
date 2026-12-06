@@ -1,3 +1,4 @@
+use std::process::ExitCode;
 use std::sync::Arc;
 
 use sitepulse::services::monitor;
@@ -7,8 +8,15 @@ use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
+/// Starts SitePulse. Startup errors (bad configuration, an unusable
+/// database, a port already in use) are printed as a readable message and
+/// the process exits with status 1, which service managers such as systemd
+/// report as a failure.
+///
+/// Returning `Result` from `main` would also exit with status 1, but it
+/// prints the error with `Debug` formatting, which is meant for developers.
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env()
@@ -16,6 +24,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("error: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::from_env()?;
     let pool = db::connect(&config.database_path).await?;
     tracing::info!(path = %config.database_path.display(), "database ready");
@@ -41,7 +59,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let app = handlers::router(state, &config.static_dir);
 
-    let listener = TcpListener::bind(config.bind_addr).await?;
+    let listener = TcpListener::bind(config.bind_addr)
+        .await
+        .map_err(|err| format!("could not listen on {}: {err}", config.bind_addr))?;
     tracing::info!("listening on http://{}", listener.local_addr()?);
 
     // A `watch` channel broadcasts one value to many receivers. It carries
