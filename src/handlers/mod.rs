@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use askama::Template;
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::middleware;
 use axum::response::{Html, IntoResponse, Response};
@@ -20,11 +21,16 @@ use tracing::Level;
 use crate::AppState;
 use crate::auth;
 
+/// Largest request body accepted. The website form is a few hundred bytes;
+/// the limit stops oversized bodies from being buffered in memory.
+pub const MAX_BODY_BYTES: usize = 16 * 1024;
+
 /// Builds the application router.
 ///
-/// Every page requires the admin login. `route_layer` applies the check
-/// only to the routes defined above it, so `/static` (CSS and JavaScript)
-/// stays public and unknown paths get a plain 404.
+/// Every page requires the admin login and refuses cross-site form
+/// submissions. `route_layer` applies those checks only to the routes
+/// defined above it, so `/static` (CSS and JavaScript) stays public and
+/// unknown paths get a plain 404.
 pub fn router(state: AppState, static_dir: &Path) -> Router {
     let admin = Arc::clone(&state.admin);
     Router::new()
@@ -37,8 +43,11 @@ pub fn router(state: AppState, static_dir: &Path) -> Router {
         .route("/websites/{id}/check", post(websites::check_now))
         .route("/websites/{id}/delete", post(websites::delete))
         .route_layer(middleware::from_fn_with_state(admin, auth::require_admin))
+        .route_layer(middleware::from_fn(auth::reject_cross_site))
         .nest_service("/static", ServeDir::new(static_dir))
         .fallback(not_found)
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .layer(middleware::from_fn(auth::security_headers))
         .layer(
             TraceLayer::new_for_http()
                 .make_span_with(DefaultMakeSpan::new().level(Level::INFO))

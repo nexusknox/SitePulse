@@ -9,13 +9,18 @@
 //! Basic authentication sends the password with every request, so outside
 //! a trusted network SitePulse must be served over HTTPS (see the README's
 //! deployment section).
+//!
+//! Because the browser attaches the credentials automatically, a malicious
+//! website could try to make a logged-in browser submit SitePulse's forms
+//! (cross-site request forgery). [`reject_cross_site`] refuses such
+//! requests.
 
 use std::fmt;
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
-use axum::http::StatusCode;
-use axum::http::header::{self, HeaderValue};
+use axum::http::header::{self, HeaderMap, HeaderValue};
+use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use base64::Engine;
@@ -110,6 +115,88 @@ pub async fn require_admin(
     response
 }
 
+/// Middleware: refuses state-changing requests sent by other websites.
+///
+/// Browsers label every request with where it came from. `Sec-Fetch-Site`
+/// (all current browsers) says whether it was same-origin; older browsers
+/// send an `Origin` header on POSTs, which must match the `Host` the
+/// request was sent to. Requests with neither header don't come from a
+/// browser page (e.g. `curl`) and are allowed; they can't carry a
+/// victim's credentials. GET requests never change anything, so they are
+/// not checked.
+pub async fn reject_cross_site(request: Request, next: Next) -> Response {
+    let safe_method = matches!(
+        *request.method(),
+        Method::GET | Method::HEAD | Method::OPTIONS
+    );
+    if safe_method || is_same_origin(request.headers()) {
+        return next.run(request).await;
+    }
+    tracing::warn!(
+        method = %request.method(),
+        path = %request.uri().path(),
+        "rejected cross-site request"
+    );
+    error_page(
+        StatusCode::FORBIDDEN,
+        "This request came from another website and was blocked. \
+         Open SitePulse directly and try again.",
+    )
+}
+
+fn is_same_origin(headers: &HeaderMap) -> bool {
+    if let Some(site) = headers.get("sec-fetch-site") {
+        // "none" means the user typed the URL or used a bookmark.
+        return matches!(site.as_bytes(), b"same-origin" | b"none");
+    }
+    let Some(origin) = headers.get(header::ORIGIN) else {
+        return true;
+    };
+    let (Ok(origin), Some(Ok(host))) = (
+        origin.to_str(),
+        headers.get(header::HOST).map(HeaderValue::to_str),
+    ) else {
+        return false;
+    };
+    // `Origin` is `scheme://host[:port]`; compare the authority part with
+    // the `Host` header. "null" (sandboxed or privacy-sensitive contexts)
+    // has no authority and is refused.
+    origin
+        .split_once("://")
+        .is_some_and(|(_, authority)| authority.eq_ignore_ascii_case(host))
+}
+
+/// Middleware: adds headers that limit what browsers allow the pages to do.
+///
+/// - `Content-Security-Policy`: only SitePulse's own scripts, styles and
+///   images may load, forms may only submit to SitePulse, and no other
+///   site may embed the pages in a frame (clickjacking).
+/// - `X-Frame-Options`: the same frame rule for older browsers.
+/// - `X-Content-Type-Options`: browsers must not guess content types.
+/// - `Referrer-Policy`: monitored URLs in page addresses are not leaked to
+///   other sites.
+pub async fn security_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; img-src 'self' data:; object-src 'none'; \
+             base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+        ),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("same-origin"),
+    );
+    response
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,5 +238,44 @@ mod tests {
         let text = format!("{:?}", AdminCredentials::new("admin", "s3cret-value"));
         assert!(text.contains("admin"));
         assert!(!text.contains("s3cret-value"));
+    }
+
+    fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for (name, value) in pairs {
+            map.insert(*name, HeaderValue::from_static(value));
+        }
+        map
+    }
+
+    #[test]
+    fn same_origin_detection() {
+        assert!(is_same_origin(&headers(&[])));
+        assert!(is_same_origin(&headers(&[(
+            "sec-fetch-site",
+            "same-origin"
+        )])));
+        assert!(is_same_origin(&headers(&[("sec-fetch-site", "none")])));
+        assert!(!is_same_origin(&headers(&[(
+            "sec-fetch-site",
+            "cross-site"
+        )])));
+        assert!(!is_same_origin(&headers(&[(
+            "sec-fetch-site",
+            "same-site"
+        )])));
+        assert!(is_same_origin(&headers(&[
+            ("origin", "http://127.0.0.1:3000"),
+            ("host", "127.0.0.1:3000"),
+        ])));
+        assert!(!is_same_origin(&headers(&[
+            ("origin", "https://evil.example"),
+            ("host", "127.0.0.1:3000"),
+        ])));
+        assert!(!is_same_origin(&headers(&[
+            ("origin", "null"),
+            ("host", "127.0.0.1:3000"),
+        ])));
+        assert!(!is_same_origin(&headers(&[("origin", "http://a.example")])));
     }
 }
