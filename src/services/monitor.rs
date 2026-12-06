@@ -253,12 +253,13 @@ pub async fn check_url(checker: &Checker, url: &str) -> CheckOutcome {
 /// Checks a website and stores the result.
 ///
 /// Only the database write can fail; network problems are part of the
-/// returned result, not an error.
+/// returned result, not an error. Returns `Ok(None)` when the website was
+/// deleted while it was being checked; the result is then discarded.
 pub async fn check_website(
     pool: &SqlitePool,
     checker: &Checker,
     website: &Website,
-) -> Result<MonitoringResult, sqlx::Error> {
+) -> Result<Option<MonitoringResult>, sqlx::Error> {
     let outcome = check_url(checker, &website.url).await;
 
     if outcome.is_available {
@@ -285,7 +286,14 @@ pub async fn check_website(
         is_available: outcome.is_available,
         error_message: outcome.error_message,
     };
-    MonitoringResult::insert(pool, &new).await
+    let saved = MonitoringResult::insert(pool, &new).await?;
+    if saved.is_none() {
+        tracing::info!(
+            website_id = website.id,
+            "website was deleted during its check; result discarded"
+        );
+    }
+    Ok(saved)
 }
 
 /// Failure categories shown to users.

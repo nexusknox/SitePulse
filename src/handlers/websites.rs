@@ -316,7 +316,10 @@ pub async fn check_now(
     let Some(_guard) = state.in_flight.try_claim(id) else {
         return Ok(back("check_running"));
     };
-    monitor::check_website(&state.pool, &state.http, &site).await?;
+    // `None` means the website was deleted while it was being checked.
+    monitor::check_website(&state.pool, &state.http, &site)
+        .await?
+        .ok_or(AppError::NotFound)?;
     let target = if from_detail {
         format!("/websites/{id}?checked=1")
     } else {

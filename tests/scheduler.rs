@@ -171,10 +171,23 @@ async fn concurrency_is_limited_but_checks_run_in_parallel() {
     wait_for_results(&pool, &ids).await;
     stop(tx, handle).await;
 
+    let failures: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM monitoring_results WHERE is_available = 0")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(failures, 0, "every check reached the server");
+    for &id in &ids {
+        assert_eq!(
+            result_count(&pool, id).await,
+            1,
+            "website {id} checked once"
+        );
+    }
     assert_eq!(
         load.total.load(Ordering::SeqCst),
         6,
-        "each website checked once"
+        "each website requested once"
     );
     assert_eq!(
         load.peak.load(Ordering::SeqCst),
@@ -207,6 +220,57 @@ async fn skips_website_that_is_already_being_checked() {
     wait_for_results(&pool, &[busy]).await;
     stop(tx, handle).await;
     assert!(!in_flight.contains(busy));
+
+    pool.close().await;
+    let _ = tokio::fs::remove_dir_all(dir).await;
+}
+
+/// Waits until the target server is handling at least one request.
+async fn wait_until_busy(load: &Load) {
+    for _ in 0..200 {
+        if load.active.load(Ordering::SeqCst) > 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("target server never received a request");
+}
+
+#[tokio::test]
+async fn queued_check_respects_changes_made_while_waiting() {
+    let (pool, dir) = test_pool("queued").await;
+    let load = Load::default();
+    let addr = spawn_target(load.clone()).await;
+
+    // With one permit, `first` runs while the other two wait their turn.
+    let first = add_site(&pool, "First", format!("http://{addr}/slow"), true).await;
+    let disabled = add_site(&pool, "Disabled later", format!("http://{addr}/ok"), true).await;
+    let deleted = add_site(&pool, "Deleted later", format!("http://{addr}/ok"), true).await;
+
+    let (tx, handle) = start(&pool, InFlight::new(), 1);
+    wait_until_busy(&load).await;
+    Website::set_enabled(&pool, disabled, false).await.unwrap();
+    Website::delete(&pool, deleted).await.unwrap();
+
+    wait_for_results(&pool, &[first]).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    stop(tx, handle).await;
+
+    assert_eq!(
+        result_count(&pool, disabled).await,
+        0,
+        "disabled site skipped"
+    );
+    assert_eq!(
+        result_count(&pool, deleted).await,
+        0,
+        "deleted site skipped"
+    );
+    assert_eq!(
+        load.total.load(Ordering::SeqCst),
+        1,
+        "only one request sent"
+    );
 
     pool.close().await;
     let _ = tokio::fs::remove_dir_all(dir).await;

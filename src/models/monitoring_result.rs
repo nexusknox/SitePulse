@@ -56,20 +56,24 @@ pub struct NewMonitoringResult {
 }
 
 impl MonitoringResult {
-    /// Stores a result and returns the saved row.
+    /// Stores a result and returns the saved row, or `None` if the website
+    /// no longer exists (it was deleted while it was being checked).
     ///
     /// `checked_at` comes from SQLite's clock with millisecond precision, so
     /// every timestamp uses one format and one time zone (UTC), and text
     /// ordering matches time ordering. `RETURNING` hands back the stored row
-    /// in the same statement.
+    /// in the same statement. The `WHERE EXISTS` check and the insert are one
+    /// statement, so a website deleted at the same moment can't slip between
+    /// them.
     pub async fn insert(
         pool: &SqlitePool,
         result: &NewMonitoringResult,
-    ) -> Result<MonitoringResult, sqlx::Error> {
+    ) -> Result<Option<MonitoringResult>, sqlx::Error> {
         sqlx::query_as(
             "INSERT INTO monitoring_results
                  (website_id, checked_at, status_code, response_time_ms, is_available, error_message)
-             VALUES (?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?, ?, ?, ?)
+             SELECT ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?, ?, ?, ?
+             WHERE EXISTS (SELECT 1 FROM websites WHERE id = ?)
              RETURNING id, website_id, checked_at, status_code, response_time_ms,
                        is_available, error_message",
         )
@@ -78,7 +82,8 @@ impl MonitoringResult {
         .bind(result.response_time_ms)
         .bind(result.is_available)
         .bind(&result.error_message)
-        .fetch_one(pool)
+        .bind(result.website_id)
+        .fetch_optional(pool)
         .await
     }
 
@@ -203,7 +208,10 @@ mod tests {
             is_available: false,
             error_message: Some("Request timed out".into()),
         };
-        let row = MonitoringResult::insert(&pool, &down).await.unwrap();
+        let row = MonitoringResult::insert(&pool, &down)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(row.website_id, id);
         assert_eq!(row.status_code, None);
         assert!(!row.is_available);
@@ -211,6 +219,18 @@ mod tests {
         // e.g. 2026-12-04T09:30:12.345Z
         assert_eq!(row.checked_at.len(), 24, "{}", row.checked_at);
         assert!(row.checked_at.ends_with('Z'));
+
+        // A result for a website that no longer exists is discarded.
+        let orphan = NewMonitoringResult {
+            website_id: id + 1000,
+            ..down
+        };
+        assert!(
+            MonitoringResult::insert(&pool, &orphan)
+                .await
+                .unwrap()
+                .is_none()
+        );
 
         pool.close().await;
         let _ = tokio::fs::remove_dir_all(dir).await;

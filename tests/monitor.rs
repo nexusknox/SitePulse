@@ -30,6 +30,13 @@ async fn spawn_target() -> SocketAddr {
             get(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
         )
         .route(
+            "/pause",
+            get(|| async {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                "paused"
+            }),
+        )
+        .route(
             "/slow",
             get(|| async {
                 tokio::time::sleep(Duration::from_secs(3)).await;
@@ -217,7 +224,8 @@ async fn results_persist_across_restarts() {
     let site = Website::find(&pool, id).await.unwrap().unwrap();
     let saved = monitor::check_website(&pool, &client(), &site)
         .await
-        .unwrap();
+        .unwrap()
+        .expect("website exists, so the result is stored");
     assert!(saved.is_available);
     assert_eq!(saved.status_code, Some(200));
     pool.close().await;
@@ -232,5 +240,44 @@ async fn results_persist_across_restarts() {
     assert_eq!(latest.response_time_ms, saved.response_time_ms);
     pool.close().await;
 
+    let _ = tokio::fs::remove_dir_all(dir).await;
+}
+
+#[tokio::test]
+async fn result_discarded_when_website_deleted_during_check() {
+    let dir =
+        std::env::temp_dir().join(format!("sitepulse-monitor-{}-deleted", std::process::id()));
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+    let pool = db::connect(&dir.join("test.db")).await.unwrap();
+    let addr = spawn_target().await;
+    let id = Website::create(
+        &pool,
+        &WebsiteInput {
+            name: "Short-lived".into(),
+            url: format!("http://{addr}/pause"),
+            monitoring_interval: 60,
+            enabled: true,
+        },
+    )
+    .await
+    .unwrap();
+    let site = Website::find(&pool, id).await.unwrap().unwrap();
+
+    let check = {
+        let pool = pool.clone();
+        tokio::spawn(async move { monitor::check_website(&pool, &client(), &site).await })
+    };
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(Website::delete(&pool, id).await.unwrap());
+
+    let saved = check.await.unwrap().expect("no database error");
+    assert!(saved.is_none(), "result for a deleted website is discarded");
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM monitoring_results")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+
+    pool.close().await;
     let _ = tokio::fs::remove_dir_all(dir).await;
 }

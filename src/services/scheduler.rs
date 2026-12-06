@@ -10,6 +10,10 @@
 //! - **No overlapping checks:** [`InFlight`] remembers which websites are
 //!   being checked. A website that is already being checked (by the
 //!   scheduler or by "Check now") is skipped until that check finishes.
+//!   Right before sending the request, each task re-reads the website
+//!   ([`Website::find_due`]): the due list may be a few moments old, and in
+//!   the meantime the website may have been checked, edited, disabled or
+//!   deleted.
 //! - **Failure isolation:** each check runs in its own task. Network
 //!   failures are stored as "down" results, database errors are logged, and
 //!   even a panic only ends that one task.
@@ -192,6 +196,17 @@ impl Scheduler {
                 // checks still waiting for a permit then end quietly.
                 let Ok(_permit) = permits.acquire_owned().await else {
                     return;
+                };
+                // The task may have waited for its permit for a while. Load
+                // the website again so an edit, a disable, a deletion or a
+                // "Check now" in the meantime is respected.
+                let website = match Website::find_due(&pool, website.id).await {
+                    Ok(Some(current)) => current,
+                    Ok(None) => return,
+                    Err(err) => {
+                        tracing::error!(website_id = website.id, %err, "could not reload website before its check");
+                        return;
+                    }
                 };
                 if let Err(err) = monitor::check_website(&pool, &http, &website).await {
                     tracing::error!(website_id = website.id, %err, "failed to store check result");

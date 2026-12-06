@@ -89,6 +89,31 @@ impl Website {
         .await
     }
 
+    /// The website with `id`, if it is enabled and still due for a check.
+    ///
+    /// The scheduler calls this right before checking a website. Between
+    /// listing due websites and starting the check, the website may have
+    /// been checked (e.g. by "Check now"), edited, disabled or deleted;
+    /// re-reading it here means the check always uses current settings and
+    /// a website is never checked twice for the same interval.
+    pub async fn find_due(pool: &SqlitePool, id: i64) -> Result<Option<Website>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT id, name, url, monitoring_interval, enabled, created_at
+             FROM websites w
+             WHERE id = ?
+               AND enabled = 1
+               AND NOT EXISTS (
+                   SELECT 1 FROM monitoring_results r
+                   WHERE r.website_id = w.id
+                     AND r.checked_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now',
+                                                 '-' || w.monitoring_interval || ' seconds')
+               )",
+        )
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+    }
+
     /// Inserts a website and returns its new ID.
     pub async fn create(pool: &SqlitePool, input: &WebsiteInput) -> Result<i64, sqlx::Error> {
         let result = sqlx::query(

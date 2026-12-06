@@ -102,7 +102,10 @@ async fn record(pool: &SqlitePool, website_id: i64, up: bool, ms: i64) {
         is_available: up,
         error_message: (!up).then(|| "HTTP 503 Service Unavailable".to_owned()),
     };
-    MonitoringResult::insert(pool, &result).await.unwrap();
+    MonitoringResult::insert(pool, &result)
+        .await
+        .unwrap()
+        .unwrap();
 }
 
 /// Extracts the text of the stat with the given element id.
