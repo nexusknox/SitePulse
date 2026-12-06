@@ -141,26 +141,26 @@
   {% else %}
   <p class="muted small">Showing checks {{ pager.first }}&ndash;{{ pager.last }} of {{ pager.total }}, newest first.</p>
   <div class="table-wrap flat">
-    <table class="table">
-      <thead>
-        <tr>
-          <th>Checked</th>
-          <th>Result</th>
-          <th>HTTP</th>
-          <th>Response time</th>
+    <table class="table responsive" role="table">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader">Checked</th>
+          <th role="columnheader">Result</th>
+          <th role="columnheader">HTTP</th>
+          <th role="columnheader">Response time</th>
         </tr>
       </thead>
-      <tbody>
+      <tbody role="rowgroup">
         {% for check in history %}
-        <tr>
-          <td><time datetime="{{ check.checked_at }}">{{ check.checked_at_display() }}</time></td>
-          <td>
+        <tr role="row">
+          <td role="cell" data-label="Checked"><time datetime="{{ check.checked_at }}">{{ check.checked_at_display() }}</time></td>
+          <td role="cell" data-label="Result">
             {% if check.is_available %}<span class="badge badge-up">Up</span>
             {% else %}<span class="badge badge-down">Down</span>{% endif %}
             {% if let Some(err) = check.error_message %}<span class="check-error">{{ err }}</span>{% endif %}
           </td>
-          <td>{% if let Some(code) = check.status_code %}{{ code }}{% else %}&mdash;{% endif %}</td>
-          <td>{% if let Some(ms) = check.response_time_ms %}{{ ms }} ms{% else %}&mdash;{% endif %}</td>
+          <td role="cell" class="num" data-label="HTTP">{% if let Some(code) = check.status_code %}{{ code }}{% else %}&mdash;{% endif %}</td>
+          <td role="cell" class="num" data-label="Response">{% if let Some(ms) = check.response_time_ms %}{{ ms }} ms{% else %}&mdash;{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

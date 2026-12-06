@@ -17,29 +17,29 @@
 </section>
 {% else %}
 <div class="table-wrap">
-  <table class="table">
-    <thead>
-      <tr>
-        <th>Name</th>
-        <th>URL</th>
-        <th>Interval</th>
-        <th>Monitoring</th>
-        <th>Last check</th>
-        <th><span class="visually-hidden">Actions</span></th>
+  <table class="table responsive" role="table">
+    <thead role="rowgroup">
+      <tr role="row">
+        <th role="columnheader">Name</th>
+        <th role="columnheader">URL</th>
+        <th role="columnheader">Interval</th>
+        <th role="columnheader">Monitoring</th>
+        <th role="columnheader">Last check</th>
+        <th role="columnheader"><span class="visually-hidden">Actions</span></th>
       </tr>
     </thead>
-    <tbody>
+    <tbody role="rowgroup">
       {% for row in rows %}
       {% let site = row.site %}
-      <tr>
-        <td><a href="/websites/{{ site.id }}">{{ site.name }}</a></td>
-        <td class="url"><a href="{{ site.url }}" target="_blank" rel="noopener noreferrer">{{ site.url }}</a></td>
-        <td>{{ site.interval_label() }}</td>
-        <td>
+      <tr role="row">
+        <td role="cell" class="card-title" data-label="Name"><a href="/websites/{{ site.id }}">{{ site.name }}</a></td>
+        <td role="cell" class="url" data-label="URL"><a href="{{ site.url }}" target="_blank" rel="noopener noreferrer">{{ site.url }}</a></td>
+        <td role="cell" data-label="Interval">{{ site.interval_label() }}</td>
+        <td role="cell" data-label="Monitoring">
           {% if site.enabled %}<span class="badge badge-on">Enabled</span>
           {% else %}<span class="badge badge-off">Disabled</span>{% endif %}
         </td>
-        <td class="last-check">
+        <td role="cell" class="last-check" data-label="Last check">
           {% if let Some(check) = row.last_check %}
             {% if check.is_available %}<span class="badge badge-up">Up</span>
             {% else %}<span class="badge badge-down">Down</span>{% endif %}
@@ -53,7 +53,7 @@
             <span class="muted">Never</span>
           {% endif %}
         </td>
-        <td class="actions">
+        <td role="cell" class="actions">
           {% if site.enabled %}
           <form class="inline" method="post" action="/websites/{{ site.id }}/check">
             <button class="link-button" type="submit">Check now</button>

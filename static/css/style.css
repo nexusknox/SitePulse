@@ -467,7 +467,12 @@ main:focus { outline: none; }
    * labelled line. The label comes from the cell's data-label attribute. */
   .table.responsive thead { display: none; }
   .table.responsive, .table.responsive tbody, .table.responsive tr, .table.responsive td { display: block; }
-  .table.responsive tr { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
+  .table.responsive tr {
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--border);
+  }
   .table.responsive tbody tr:last-child { border-bottom: 0; }
   .table.responsive tbody tr:hover { background: none; }
   .table.responsive td {
@@ -485,6 +490,7 @@ main:focus { outline: none; }
   }
   .table.responsive td.card-title {
     display: block;
+    order: -1; /* the name heads the card even when it is not the first column */
     margin-bottom: var(--space-1);
     font-size: 1rem;
     font-weight: 600;

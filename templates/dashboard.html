@@ -36,34 +36,34 @@
 </p>
 {% endif %}
 
-<section class="panel">
-  <h2>Websites</h2>
+<section class="panel" aria-labelledby="overview-heading">
+  <h2 id="overview-heading">Website status</h2>
   {% if sites.is_empty() %}
   <p class="muted">No websites registered yet. <a href="/websites/new">Add the first one</a> to start monitoring.</p>
   {% else %}
   <div class="table-wrap flat">
-    <table class="table">
-      <thead>
-        <tr>
-          <th>Status</th>
-          <th>Name</th>
-          <th>URL</th>
-          <th>Response time</th>
-          <th>Last checked</th>
+    <table class="table responsive" role="table">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader">Status</th>
+          <th role="columnheader">Name</th>
+          <th role="columnheader">URL</th>
+          <th role="columnheader">Response time</th>
+          <th role="columnheader">Last checked</th>
         </tr>
       </thead>
-      <tbody>
+      <tbody role="rowgroup">
         {% for row in sites %}
-        <tr>
-          <td><span class="badge status-{{ row.status.css() }}">{{ row.status.label() }}</span></td>
-          <td><a href="/websites/{{ row.site.id }}">{{ row.site.name }}</a></td>
-          <td class="url"><a href="{{ row.site.url }}" target="_blank" rel="noopener noreferrer">{{ row.site.url }}</a></td>
+        <tr role="row">
+          <td role="cell" data-label="Status"><span class="badge status-{{ row.status.css() }}">{{ row.status.label() }}</span></td>
+          <td role="cell" class="card-title" data-label="Name"><a href="/websites/{{ row.site.id }}">{{ row.site.name }}</a></td>
+          <td role="cell" class="url" data-label="URL"><a href="{{ row.site.url }}" target="_blank" rel="noopener noreferrer">{{ row.site.url }}</a></td>
           {% if let Some(check) = row.latest %}
-          <td>{% if let Some(ms) = check.response_time_ms %}{{ ms }} ms{% else %}&mdash;{% endif %}</td>
-          <td><time datetime="{{ check.checked_at }}">{{ check.checked_at_display() }}</time></td>
+          <td role="cell" class="num" data-label="Response">{% if let Some(ms) = check.response_time_ms %}{{ ms }} ms{% else %}&mdash;{% endif %}</td>
+          <td role="cell" data-label="Last checked"><time datetime="{{ check.checked_at }}">{{ check.checked_at_display() }}</time></td>
           {% else %}
-          <td>&mdash;</td>
-          <td class="muted">Never</td>
+          <td role="cell" data-label="Response">&mdash;</td>
+          <td role="cell" class="muted" data-label="Last checked">Never</td>
           {% endif %}
         </tr>
         {% endfor %}
@@ -73,34 +73,34 @@
   {% endif %}
 </section>
 
-<section class="panel">
-  <h2>Recent checks</h2>
+<section class="panel" aria-labelledby="activity-heading">
+  <h2 id="activity-heading">Recent activity</h2>
   {% if recent.is_empty() %}
   <p class="muted">No monitoring results yet. Enabled websites are checked automatically.</p>
   {% else %}
   <div class="table-wrap flat">
-    <table class="table">
-      <thead>
-        <tr>
-          <th>Checked</th>
-          <th>Website</th>
-          <th>Result</th>
-          <th>HTTP</th>
-          <th>Response time</th>
+    <table class="table responsive" role="table">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader">Checked</th>
+          <th role="columnheader">Website</th>
+          <th role="columnheader">Result</th>
+          <th role="columnheader">HTTP</th>
+          <th role="columnheader">Response time</th>
         </tr>
       </thead>
-      <tbody>
+      <tbody role="rowgroup">
         {% for check in recent %}
-        <tr>
-          <td><time datetime="{{ check.result.checked_at }}">{{ check.result.checked_at_display() }}</time></td>
-          <td><a href="/websites/{{ check.result.website_id }}">{{ check.website_name }}</a></td>
-          <td>
+        <tr role="row">
+          <td role="cell" data-label="Checked"><time datetime="{{ check.result.checked_at }}">{{ check.result.checked_at_display() }}</time></td>
+          <td role="cell" class="card-title" data-label="Website"><a href="/websites/{{ check.result.website_id }}">{{ check.website_name }}</a></td>
+          <td role="cell" data-label="Result">
             {% if check.result.is_available %}<span class="badge badge-up">Up</span>
             {% else %}<span class="badge badge-down">Down</span>{% endif %}
             {% if let Some(err) = check.result.error_message %}<span class="check-error">{{ err }}</span>{% endif %}
           </td>
-          <td>{% if let Some(code) = check.result.status_code %}{{ code }}{% else %}&mdash;{% endif %}</td>
-          <td>{% if let Some(ms) = check.result.response_time_ms %}{{ ms }} ms{% else %}&mdash;{% endif %}</td>
+          <td role="cell" class="num" data-label="HTTP">{% if let Some(code) = check.result.status_code %}{{ code }}{% else %}&mdash;{% endif %}</td>
+          <td role="cell" class="num" data-label="Response">{% if let Some(ms) = check.result.response_time_ms %}{{ ms }} ms{% else %}&mdash;{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
