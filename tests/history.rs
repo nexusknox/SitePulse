@@ -269,6 +269,9 @@ async fn invalid_range_or_page_is_rejected() {
     assert_eq!(status, StatusCode::OK);
     let (status, _) = app.get(&format!("/websites/{id}?page=2")).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    // A huge page number must not overflow while computing the offset.
+    let (status, _) = app.get(&format!("/websites/{id}?page={}", i64::MAX)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = app.get("/websites/9999?range=7d").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 

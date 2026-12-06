@@ -77,8 +77,16 @@ struct Pager {
 }
 
 impl Pager {
+    /// The number of pages needed for `total` checks (at least one).
+    fn page_count(total: i64) -> i64 {
+        ((total + HISTORY_PAGE_SIZE - 1) / HISTORY_PAGE_SIZE).max(1)
+    }
+
+    /// `page` must be between 1 and [`Pager::page_count`], which keeps the
+    /// offset arithmetic below far from overflowing.
     fn new(page: i64, total: i64) -> Self {
-        let pages = ((total + HISTORY_PAGE_SIZE - 1) / HISTORY_PAGE_SIZE).max(1);
+        let pages = Self::page_count(total);
+        debug_assert!((1..=pages).contains(&page));
         let first = (page - 1) * HISTORY_PAGE_SIZE + 1;
         Self {
             page,
@@ -243,10 +251,12 @@ pub async fn show(
     let latest = MonitoringResult::latest_for_website(&state.pool, id).await?;
     let window = Window::ending_now(&state.pool, range).await?;
     let stats = RangeStats::for_website(&state.pool, id, &window).await?;
-    let pager = Pager::new(page, stats.total);
-    if page > pager.pages {
+    // Checked before any offset is computed: a huge page number such as
+    // i64::MAX would otherwise overflow when multiplied by the page size.
+    if page > Pager::page_count(stats.total) {
         return Err(AppError::NotFound);
     }
+    let pager = Pager::new(page, stats.total);
     let history = MonitoringResult::page_in_window(
         &state.pool,
         id,
