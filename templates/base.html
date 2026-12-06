@@ -3,24 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
   <title>{{ title }} · SitePulse</title>
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
-  <header class="site-header">
-    <div class="container">
-      <a class="logo" href="/">SitePulse</a>
-      <nav class="nav">
-        <a href="/">Dashboard</a>
-        <a href="/websites">Websites</a>
-      </nav>
-    </div>
-  </header>
-  <main class="container">
-    {% block content %}{% endblock %}
-  </main>
-  <footer class="site-footer">
-    <div class="container">SitePulse &middot; website monitoring</div>
-  </footer>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="layout">
+    <header class="site-header">
+      <a class="logo" href="/">
+        <span class="logo-mark" aria-hidden="true"></span>SitePulse
+      </a>
+      <span class="tagline">Website monitoring</span>
+    </header>
+
+    <nav class="sidebar" aria-label="Main">
+      <ul class="nav">
+        <li><a href="/"{% block nav_dashboard %}{% endblock %}>
+          <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h6v8H3zM11 3h6v5h-6zM11 10h6v7h-6zM3 13h6v4H3z"/></svg>Dashboard</a></li>
+        <li><a href="/websites"{% block nav_websites %}{% endblock %}>
+          <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v3H3zM3 9h14v3H3zM3 14h14v3H3z"/></svg>Websites</a></li>
+        <li><a href="/websites/new"{% block nav_new %}{% endblock %}>
+          <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M9 3h2v6h6v2h-6v6H9v-6H3V9h6z"/></svg>Add website</a></li>
+      </ul>
+    </nav>
+
+    <main id="main" class="content" tabindex="-1">
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer class="site-footer">SitePulse &middot; website monitoring</footer>
+  </div>
 </body>
 </html>

@@ -153,7 +153,7 @@ async fn website_without_checks_shows_no_data() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(stat(&body, "stat-uptime"), "No data");
     assert_eq!(stat(&body, "stat-successful"), "0");
-    assert!(!body.contains("<svg"));
+    assert!(!body.contains(r#"role="img""#), "no chart expected");
     assert!(body.contains("no response time to chart"));
     assert!(body.contains("has not been checked yet"));
 
@@ -198,7 +198,7 @@ async fn always_down_website_still_shows_when_it_failed() {
     let (_, body) = app.get(&format!("/websites/{id}")).await;
     assert_eq!(stat(&body, "stat-uptime"), "0.00%");
     assert_eq!(stat(&body, "stat-avg"), "—");
-    assert!(body.contains("<svg"));
+    assert!(body.contains(r#"role="img""#));
     assert_eq!(body.matches(r#"<rect class="fail-mark""#).count(), 2);
     assert_eq!(body.matches(r#"<circle class="point""#).count(), 0);
     assert!(body.contains("Every check in this range failed"));

@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% block nav_new %}{% if title == "Add website" %} aria-current="page"{% endif %}{% endblock %}
+{% block nav_websites %}{% if title != "Add website" %} aria-current="page"{% endif %}{% endblock %}
 
 {% block content %}
 <h1 class="page-title">{{ title }}</h1>
