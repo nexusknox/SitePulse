@@ -1,5 +1,7 @@
+use std::future::IntoFuture;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use sitepulse::services::monitor;
 use sitepulse::services::scheduler::{InFlight, Scheduler};
@@ -84,12 +86,30 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // `with_graceful_shutdown` stops accepting new connections once the
     // signal future completes, then waits for in-flight requests to finish.
-    let mut server_shutdown = shutdown_rx;
-    let served = axum::serve(listener, app)
+    let mut server_shutdown = shutdown_rx.clone();
+    let server = axum::serve(listener, app)
         .with_graceful_shutdown(async move {
             let _ = server_shutdown.wait_for(|&stop| stop).await;
         })
-        .await;
+        .into_future();
+
+    // A client that never finishes its request (or a very slow "Check
+    // now") would otherwise keep the process alive forever after the
+    // shutdown signal. Requests get the check timeout plus a margin; after
+    // that the remaining connections are dropped.
+    let grace = config.request_timeout + Duration::from_secs(5);
+    let mut grace_shutdown = shutdown_rx;
+    let grace_expired = async move {
+        let _ = grace_shutdown.wait_for(|&stop| stop).await;
+        tokio::time::sleep(grace).await;
+    };
+    let served = tokio::select! {
+        served = server => served,
+        () = grace_expired => {
+            tracing::warn!(?grace, "requests still open after the shutdown grace period; closing them");
+            Ok(())
+        }
+    };
 
     // Let running checks finish (or time out) before closing the database.
     // If the server failed, `send` above never happened, so the scheduler
