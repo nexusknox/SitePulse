@@ -27,7 +27,7 @@ impl TestApp {
             std::env::temp_dir().join(format!("sitepulse-websites-{}-{name}", std::process::id()));
         let pool = db::connect(&dir.join("test.db")).await.unwrap();
         let static_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("static");
-        let http = monitor::build_client(Duration::from_secs(2)).unwrap();
+        let http = monitor::build_client(Duration::from_secs(2), true).unwrap();
         let state = AppState {
             pool: pool.clone(),
             http,

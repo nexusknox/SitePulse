@@ -30,7 +30,7 @@ impl TestApp {
         let static_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("static");
         let state = AppState {
             pool: pool.clone(),
-            http: monitor::build_client(Duration::from_secs(2)).unwrap(),
+            http: monitor::build_client(Duration::from_secs(2), true).unwrap(),
             in_flight: InFlight::new(),
         };
         Self {

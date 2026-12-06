@@ -20,6 +20,10 @@ async fn spawn_target() -> SocketAddr {
         .route("/ok", get(|| async { "fine" }))
         .route("/moved", get(|| async { Redirect::permanent("/ok") }))
         .route("/loop", get(|| async { Redirect::temporary("/loop") }))
+        .route(
+            "/to-ftp",
+            get(|| async { Redirect::temporary("ftp://example.com/file") }),
+        )
         .route("/missing", get(|| async { StatusCode::NOT_FOUND }))
         .route(
             "/broken",
@@ -41,8 +45,8 @@ async fn spawn_target() -> SocketAddr {
 }
 
 /// A client with a short timeout so the slow-server test stays fast.
-fn client() -> reqwest::Client {
-    monitor::build_client(Duration::from_millis(500)).unwrap()
+fn client() -> monitor::Checker {
+    monitor::build_client(Duration::from_millis(500), true).unwrap()
 }
 
 async fn check(url: &str) -> CheckOutcome {
@@ -112,7 +116,7 @@ async fn closed_port_is_connection_refused() {
     };
     // Windows retries a refused connection for about two seconds before
     // reporting it, so this test needs a longer timeout than the others.
-    let client = monitor::build_client(Duration::from_secs(5)).unwrap();
+    let client = monitor::build_client(Duration::from_secs(5), true).unwrap();
     let outcome = monitor::check_url(&client, &format!("http://127.0.0.1:{port}/")).await;
     assert!(!outcome.is_available);
     assert_eq!(outcome.status_code, None);
@@ -120,9 +124,59 @@ async fn closed_port_is_connection_refused() {
     assert!(message.starts_with("Connection refused"), "{message}");
 }
 
+/// A client that, like the default configuration, refuses private targets.
+fn public_only_client() -> monitor::Checker {
+    monitor::build_client(Duration::from_millis(500), false).unwrap()
+}
+
+#[tokio::test]
+async fn private_ip_addresses_are_blocked_without_a_request() {
+    let addr = spawn_target().await;
+    let checker = public_only_client();
+    for url in [
+        format!("http://{addr}/ok"),
+        format!("http://[::1]:{}/ok", addr.port()),
+        "http://169.254.169.254/latest/meta-data/".to_owned(),
+        "http://10.0.0.1/".to_owned(),
+        "http://[::ffff:127.0.0.1]/".to_owned(),
+    ] {
+        let outcome = monitor::check_url(&checker, &url).await;
+        assert!(!outcome.is_available, "{url}");
+        assert_eq!(outcome.status_code, None, "{url}");
+        let message = outcome.error_message.unwrap();
+        assert!(message.starts_with("Blocked:"), "{url}: {message}");
+    }
+}
+
+#[tokio::test]
+async fn localhost_names_are_blocked() {
+    let addr = spawn_target().await;
+    let checker = public_only_client();
+    for host in ["localhost", "LocalHost.", "app.localhost"] {
+        let url = format!("http://{host}:{}/ok", addr.port());
+        let outcome = monitor::check_url(&checker, &url).await;
+        assert!(!outcome.is_available, "{url}");
+        let message = outcome.error_message.unwrap();
+        assert!(message.starts_with("Blocked:"), "{url}: {message}");
+    }
+}
+
+#[tokio::test]
+async fn redirect_to_non_http_scheme_is_refused() {
+    let addr = spawn_target().await;
+    let outcome = check(&format!("http://{addr}/to-ftp")).await;
+    assert!(!outcome.is_available);
+    let message = outcome.error_message.unwrap();
+    assert!(
+        message.starts_with("Blocked: redirect refused"),
+        "{message}"
+    );
+}
+
 #[tokio::test]
 async fn unknown_host_is_dns_failure() {
-    // `.invalid` is reserved (RFC 2606) and never resolves.
+    // `.invalid` is reserved (RFC 6761) and never resolves; SitePulse answers
+    // it locally, so the result doesn't depend on the network's DNS server.
     let outcome = check("http://sitepulse-test.invalid/").await;
     assert!(!outcome.is_available);
     assert_eq!(outcome.status_code, None);

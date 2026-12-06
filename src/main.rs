@@ -18,8 +18,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = db::connect(&config.database_path).await?;
     tracing::info!(path = %config.database_path.display(), "database ready");
 
-    let http = monitor::build_client(config.request_timeout)?;
+    let http = monitor::build_client(config.request_timeout, config.allow_private_targets)?;
     tracing::info!(timeout = ?config.request_timeout, "HTTP client ready");
+    if config.allow_private_targets {
+        tracing::warn!(
+            "SITEPULSE_ALLOW_PRIVATE_TARGETS is on: websites on private and local networks can be monitored"
+        );
+    }
 
     let in_flight = InFlight::new();
     let state = AppState {

@@ -21,14 +21,13 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use reqwest::Client;
 use sqlx::SqlitePool;
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 
 use crate::models::website::Website;
-use crate::services::monitor;
+use crate::services::monitor::{self, Checker};
 
 /// How often the scheduler looks for due websites. The shortest allowed
 /// monitoring interval is 30 seconds, so checks start at most this late.
@@ -96,7 +95,7 @@ impl Drop for CheckGuard {
 /// and start it with [`Scheduler::run`].
 pub struct Scheduler {
     pool: SqlitePool,
-    http: Client,
+    http: Checker,
     in_flight: InFlight,
     permits: Arc<Semaphore>,
     tick: Duration,
@@ -108,7 +107,7 @@ impl Scheduler {
     /// running checks get slightly longer than that to finish.
     pub fn new(
         pool: SqlitePool,
-        http: Client,
+        http: Checker,
         in_flight: InFlight,
         max_concurrent_checks: usize,
         request_timeout: Duration,

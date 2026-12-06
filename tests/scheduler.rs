@@ -86,7 +86,7 @@ fn start(
     in_flight: InFlight,
     limit: usize,
 ) -> (watch::Sender<bool>, JoinHandle<()>) {
-    let http = monitor::build_client(Duration::from_secs(5)).unwrap();
+    let http = monitor::build_client(Duration::from_secs(5), true).unwrap();
     let scheduler = Scheduler::new(pool.clone(), http, in_flight, limit, Duration::from_secs(5))
         .with_tick(Duration::from_millis(50));
     let (tx, rx) = watch::channel(false);

@@ -26,6 +26,11 @@ pub struct Config {
     /// Maximum number of website checks the scheduler runs at the same time
     /// (`SITEPULSE_MAX_CONCURRENT_CHECKS`, 1-50).
     pub max_concurrent_checks: usize,
+    /// Whether websites on private and local networks may be monitored
+    /// (`SITEPULSE_ALLOW_PRIVATE_TARGETS`, default `false`). Keep it off
+    /// unless SitePulse is meant to watch internal services and everyone
+    /// who can add websites is trusted with access to that network.
+    pub allow_private_targets: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -40,6 +45,8 @@ pub enum ConfigError {
     InvalidRequestTimeout { value: String },
     #[error("SITEPULSE_MAX_CONCURRENT_CHECKS {value:?} must be a whole number from 1 to 50")]
     InvalidMaxConcurrentChecks { value: String },
+    #[error("SITEPULSE_ALLOW_PRIVATE_TARGETS {value:?} must be true or false")]
+    InvalidAllowPrivateTargets { value: String },
 }
 
 impl Config {
@@ -91,10 +98,22 @@ impl Config {
                 value: concurrency_value,
             })?;
 
+        let private_value = get("SITEPULSE_ALLOW_PRIVATE_TARGETS", "false");
+        let allow_private_targets = match private_value.to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" => true,
+            "false" | "0" | "no" => false,
+            _ => {
+                return Err(ConfigError::InvalidAllowPrivateTargets {
+                    value: private_value,
+                });
+            }
+        };
+
         Ok(Self {
             bind_addr,
             request_timeout,
             max_concurrent_checks,
+            allow_private_targets,
             database_path: get("SITEPULSE_DATABASE_PATH", DEFAULT_DATABASE_PATH).into(),
             static_dir: get("SITEPULSE_STATIC_DIR", DEFAULT_STATIC_DIR).into(),
         })
@@ -178,6 +197,20 @@ mod tests {
             PathBuf::from("/var/lib/sitepulse/db.sqlite")
         );
         assert_eq!(cfg.static_dir, PathBuf::from("/srv/static"));
+    }
+
+    #[test]
+    fn private_targets_are_blocked_unless_enabled() {
+        assert!(!config_from(&[]).unwrap().allow_private_targets);
+        for (value, expected) in [("true", true), ("YES", true), ("1", true), ("false", false)] {
+            let cfg = config_from(&[("SITEPULSE_ALLOW_PRIVATE_TARGETS", value)]).unwrap();
+            assert_eq!(cfg.allow_private_targets, expected, "{value}");
+        }
+        let err = config_from(&[("SITEPULSE_ALLOW_PRIVATE_TARGETS", "maybe")]).unwrap_err();
+        assert!(matches!(
+            err,
+            ConfigError::InvalidAllowPrivateTargets { .. }
+        ));
     }
 
     #[test]
