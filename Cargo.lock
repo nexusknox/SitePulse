@@ -1651,9 +1651,11 @@ version = "0.1.0"
 dependencies = [
  "askama",
  "axum",
+ "base64 0.22.1",
  "reqwest",
  "serde",
  "sqlx",
+ "subtle",
  "thiserror",
  "tokio",
  "tower",

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use sitepulse::services::monitor;
 use sitepulse::services::scheduler::{InFlight, Scheduler};
 use sitepulse::{AppState, config::Config, db, handlers};
@@ -27,10 +29,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let in_flight = InFlight::new();
+    tracing::info!(
+        user = config.admin.username(),
+        "admin login required for all pages"
+    );
     let state = AppState {
         pool: pool.clone(),
         http: http.clone(),
         in_flight: in_flight.clone(),
+        admin: Arc::new(config.admin.clone()),
     };
     let app = handlers::router(state, &config.static_dir);
 

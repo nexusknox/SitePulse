@@ -1,5 +1,6 @@
 //! SitePulse: a lightweight website monitoring application.
 
+pub mod auth;
 pub mod config;
 pub mod db;
 pub mod error;
@@ -7,7 +8,11 @@ pub mod handlers;
 pub mod models;
 pub mod services;
 
+use std::sync::Arc;
+
 use sqlx::SqlitePool;
+
+use crate::auth::AdminCredentials;
 
 use crate::services::monitor::Checker;
 use crate::services::scheduler::InFlight;
@@ -27,4 +32,7 @@ pub struct AppState {
     /// Websites currently being checked, shared with the scheduler so a
     /// manual "Check now" never overlaps a scheduled check.
     pub in_flight: InFlight,
+    /// Login required for every page (see [`auth`]). Behind an `Arc` so
+    /// cloning the state doesn't copy the strings.
+    pub admin: Arc<AdminCredentials>,
 }

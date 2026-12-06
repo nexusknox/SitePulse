@@ -1,5 +1,7 @@
 //! End-to-end tests for the dashboard and the website detail page.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -31,10 +33,11 @@ impl TestApp {
             pool: pool.clone(),
             http: monitor::build_client(Duration::from_secs(2), true).unwrap(),
             in_flight: InFlight::new(),
+            admin: common::admin(),
         };
         let in_flight = state.in_flight.clone();
         Self {
-            router: handlers::router(state, &static_dir),
+            router: common::signed_in(handlers::router(state, &static_dir)),
             pool,
             in_flight,
             dir,

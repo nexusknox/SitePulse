@@ -4,6 +4,8 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::auth::AdminCredentials;
+
 const DEFAULT_BIND_ADDR: &str = "127.0.0.1:3000";
 const DEFAULT_DATABASE_PATH: &str = "data/sitepulse.db";
 const DEFAULT_STATIC_DIR: &str = "static";
@@ -11,7 +13,10 @@ const DEFAULT_REQUEST_TIMEOUT_SECS: u64 = 10;
 const MAX_REQUEST_TIMEOUT_SECS: u64 = 60;
 const DEFAULT_MAX_CONCURRENT_CHECKS: usize = 5;
 const MAX_CONCURRENT_CHECKS_LIMIT: usize = 50;
+const DEFAULT_ADMIN_USER: &str = "admin";
+const MIN_ADMIN_PASSWORD_CHARS: usize = 8;
 
+/// `Debug` is safe to log: [`AdminCredentials`] redacts the password.
 #[derive(Debug, Clone)]
 pub struct Config {
     /// Address the HTTP server listens on (`SITEPULSE_BIND_ADDR`).
@@ -31,6 +36,9 @@ pub struct Config {
     /// unless SitePulse is meant to watch internal services and everyone
     /// who can add websites is trusted with access to that network.
     pub allow_private_targets: bool,
+    /// Login for the admin interface (`SITEPULSE_ADMIN_USER`, default
+    /// `admin`, and `SITEPULSE_ADMIN_PASSWORD`, required).
+    pub admin: AdminCredentials,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -47,6 +55,14 @@ pub enum ConfigError {
     InvalidMaxConcurrentChecks { value: String },
     #[error("SITEPULSE_ALLOW_PRIVATE_TARGETS {value:?} must be true or false")]
     InvalidAllowPrivateTargets { value: String },
+    #[error(
+        "SITEPULSE_ADMIN_PASSWORD is required: set it to a password of at least 8 characters for the admin interface"
+    )]
+    MissingAdminPassword,
+    #[error("SITEPULSE_ADMIN_PASSWORD must be at least 8 characters long")]
+    WeakAdminPassword,
+    #[error("SITEPULSE_ADMIN_USER must not contain a colon (:)")]
+    InvalidAdminUser,
 }
 
 impl Config {
@@ -109,7 +125,22 @@ impl Config {
             }
         };
 
+        let username = get("SITEPULSE_ADMIN_USER", DEFAULT_ADMIN_USER);
+        if username.contains(':') {
+            return Err(ConfigError::InvalidAdminUser);
+        }
+        // The password is used exactly as given (not trimmed): leading or
+        // trailing spaces may be intentional.
+        let password = lookup("SITEPULSE_ADMIN_PASSWORD").unwrap_or_default();
+        if password.trim().is_empty() {
+            return Err(ConfigError::MissingAdminPassword);
+        }
+        if password.chars().count() < MIN_ADMIN_PASSWORD_CHARS {
+            return Err(ConfigError::WeakAdminPassword);
+        }
+
         Ok(Self {
+            admin: AdminCredentials::new(username, password),
             bind_addr,
             request_timeout,
             max_concurrent_checks,
@@ -125,11 +156,15 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
+    /// Builds a config from `pairs`, adding a valid admin password unless
+    /// the test sets one itself.
     fn config_from(pairs: &[(&str, &str)]) -> Result<Config, ConfigError> {
-        let map: HashMap<String, String> = pairs
+        let mut map: HashMap<String, String> = pairs
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
+        map.entry("SITEPULSE_ADMIN_PASSWORD".into())
+            .or_insert_with(|| "test-password".into());
         Config::from_lookup(|key| map.get(key).cloned())
     }
 
@@ -211,6 +246,27 @@ mod tests {
             err,
             ConfigError::InvalidAllowPrivateTargets { .. }
         ));
+    }
+
+    #[test]
+    fn admin_password_is_required_and_checked() {
+        let missing = Config::from_lookup(|_| None).unwrap_err();
+        assert!(matches!(missing, ConfigError::MissingAdminPassword));
+        let blank = config_from(&[("SITEPULSE_ADMIN_PASSWORD", "   ")]).unwrap_err();
+        assert!(matches!(blank, ConfigError::MissingAdminPassword));
+        let short = config_from(&[("SITEPULSE_ADMIN_PASSWORD", "1234567")]).unwrap_err();
+        assert!(matches!(short, ConfigError::WeakAdminPassword));
+        let colon = config_from(&[("SITEPULSE_ADMIN_USER", "a:b")]).unwrap_err();
+        assert!(matches!(colon, ConfigError::InvalidAdminUser));
+
+        let cfg = config_from(&[
+            ("SITEPULSE_ADMIN_USER", "ops"),
+            ("SITEPULSE_ADMIN_PASSWORD", " spaced password "),
+        ])
+        .unwrap();
+        assert_eq!(cfg.admin.username(), "ops");
+        let debug = format!("{cfg:?}");
+        assert!(!debug.contains("spaced password"), "{debug}");
     }
 
     #[test]

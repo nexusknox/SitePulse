@@ -1,5 +1,7 @@
 //! End-to-end tests that send requests through the full router.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -18,14 +20,15 @@ async fn test_app(name: &str) -> (Router, PathBuf) {
     let static_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("static");
     let http = monitor::build_client(Duration::from_secs(2), true).unwrap();
     (
-        handlers::router(
+        common::signed_in(handlers::router(
             AppState {
                 pool,
                 http,
                 in_flight: Default::default(),
+                admin: common::admin(),
             },
             &static_dir,
-        ),
+        )),
         dir,
     )
 }

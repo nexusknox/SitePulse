@@ -1,0 +1,155 @@
+//! Access control for the admin interface.
+//!
+//! Every page in SitePulse is part of the admin interface: it lists the
+//! monitored URLs and can add, change or delete them. All pages therefore
+//! require the administrator's username and password, sent with HTTP Basic
+//! authentication. Browsers show their own login prompt and resend the
+//! credentials with every request, so no session handling is needed.
+//!
+//! Basic authentication sends the password with every request, so outside
+//! a trusted network SitePulse must be served over HTTPS (see the README's
+//! deployment section).
+
+use std::fmt;
+use std::sync::Arc;
+
+use axum::extract::{Request, State};
+use axum::http::StatusCode;
+use axum::http::header::{self, HeaderValue};
+use axum::middleware::Next;
+use axum::response::Response;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use subtle::ConstantTimeEq;
+
+use crate::handlers::error_page;
+
+/// The administrator's login. `Debug` never prints the password.
+#[derive(Clone)]
+pub struct AdminCredentials {
+    username: String,
+    password: String,
+}
+
+impl AdminCredentials {
+    pub fn new(username: impl Into<String>, password: impl Into<String>) -> Self {
+        Self {
+            username: username.into(),
+            password: password.into(),
+        }
+    }
+
+    pub fn username(&self) -> &str {
+        &self.username
+    }
+
+    /// Whether an `Authorization` header carries these credentials.
+    ///
+    /// The comparison runs in constant time (`subtle::ConstantTimeEq`), so
+    /// response timing doesn't reveal how many leading characters of a
+    /// guess were right. Both fields are always compared, and the results
+    /// combined with `&` rather than `&&`, for the same reason.
+    pub fn matches(&self, authorization: Option<&HeaderValue>) -> bool {
+        let Some((username, password)) = authorization.and_then(parse_basic) else {
+            return false;
+        };
+        let user_ok = username.as_bytes().ct_eq(self.username.as_bytes());
+        let pass_ok = password.as_bytes().ct_eq(self.password.as_bytes());
+        bool::from(user_ok & pass_ok)
+    }
+}
+
+impl fmt::Debug for AdminCredentials {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AdminCredentials")
+            .field("username", &self.username)
+            .field("password", &"[redacted]")
+            .finish()
+    }
+}
+
+/// Decodes `Basic <base64(username:password)>`.
+fn parse_basic(value: &HeaderValue) -> Option<(String, String)> {
+    let value = value.to_str().ok()?;
+    let (scheme, encoded) = value.trim().split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("basic") {
+        return None;
+    }
+    let decoded = STANDARD.decode(encoded.trim()).ok()?;
+    let decoded = String::from_utf8(decoded).ok()?;
+    let (username, password) = decoded.split_once(':')?;
+    Some((username.to_owned(), password.to_owned()))
+}
+
+/// Middleware: lets the request through only with valid admin credentials.
+///
+/// Without them the response is `401 Unauthorized` with a
+/// `WWW-Authenticate` header, which makes the browser ask for a login.
+pub async fn require_admin(
+    State(admin): State<Arc<AdminCredentials>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let authorization = request.headers().get(header::AUTHORIZATION);
+    if admin.matches(authorization) {
+        return next.run(request).await;
+    }
+    // A request without credentials is normally just the browser's first
+    // attempt before showing the login prompt; only wrong ones are logged.
+    if authorization.is_some() {
+        tracing::warn!(path = %request.uri().path(), "rejected invalid admin credentials");
+    }
+    let mut response = error_page(
+        StatusCode::UNAUTHORIZED,
+        "Sign in with the SitePulse administrator username and password.",
+    );
+    response.headers_mut().insert(
+        header::WWW_AUTHENTICATE,
+        HeaderValue::from_static(r#"Basic realm="SitePulse", charset="UTF-8""#),
+    );
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn basic(raw: &str) -> HeaderValue {
+        HeaderValue::from_str(&format!("Basic {}", STANDARD.encode(raw))).unwrap()
+    }
+
+    #[test]
+    fn accepts_only_exact_credentials() {
+        let admin = AdminCredentials::new("admin", "correct horse");
+        assert!(admin.matches(Some(&basic("admin:correct horse"))));
+        assert!(!admin.matches(Some(&basic("admin:correct hors"))));
+        assert!(!admin.matches(Some(&basic("admin:correct horse!"))));
+        assert!(!admin.matches(Some(&basic("Admin:correct horse"))));
+        assert!(!admin.matches(Some(&basic("admin"))));
+        assert!(!admin.matches(Some(&basic(":"))));
+        assert!(!admin.matches(None));
+        assert!(!admin.matches(Some(&HeaderValue::from_static("Bearer abc"))));
+        assert!(!admin.matches(Some(&HeaderValue::from_static("Basic not-base64!"))));
+    }
+
+    #[test]
+    fn password_may_contain_colons() {
+        let admin = AdminCredentials::new("admin", "a:b:c");
+        assert!(admin.matches(Some(&basic("admin:a:b:c"))));
+    }
+
+    #[test]
+    fn scheme_is_case_insensitive() {
+        let admin = AdminCredentials::new("admin", "pw");
+        let value =
+            HeaderValue::from_str(&format!("basic {}", STANDARD.encode("admin:pw"))).unwrap();
+        assert!(admin.matches(Some(&value)));
+    }
+
+    #[test]
+    fn debug_hides_password() {
+        let text = format!("{:?}", AdminCredentials::new("admin", "s3cret-value"));
+        assert!(text.contains("admin"));
+        assert!(!text.contains("s3cret-value"));
+    }
+}
