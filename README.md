@@ -13,6 +13,28 @@ single binary with a local database file.
 > statistics and charts, a responsive layout, an admin login and protection
 > against server-side request forgery are in place.
 
+## Screenshots
+
+The screenshots use fictional websites and generated monitoring data.
+
+**Dashboard** — every website's current status, totals and recent checks:
+
+![SitePulse dashboard with totals for monitored, operational and down websites, the average response time, a website status table and recent activity](docs/screenshots/dashboard.png)
+
+**Website history** — uptime, check counts, average response time and a
+response-time chart for the selected period, with failed checks marked in red:
+
+![SitePulse website page for "Customer portal" showing 98.90% uptime over 7 days, successful and failed check counts, and a response-time chart with red failure marks](docs/screenshots/website-history.png)
+
+**Mobile** — on narrow screens the sidebar becomes a tab bar and tables turn
+into cards:
+
+![SitePulse dashboard on a phone-sized screen with a tab bar, two-column summary numbers and websites shown as cards](docs/screenshots/mobile-dashboard.png)
+
+**Add website** — name, URL and check interval:
+
+![SitePulse add website form with name, URL, check interval and monitoring enabled fields](docs/screenshots/add-website.png)
+
 ## Features
 
 - **Website management** — add, edit, enable/disable and delete websites,
